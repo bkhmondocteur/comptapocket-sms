@@ -25,15 +25,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.comptapocket.sms.data.local.ClientEntity
 import com.comptapocket.sms.firebase.FirebaseSyncManager
 import com.comptapocket.sms.presentation.ClientDatabaseScreen
 import com.comptapocket.sms.presentation.ClientReminderViewModel
+import com.comptapocket.sms.presentation.ComptaPalette
+import com.comptapocket.sms.presentation.ComptaPocketTheme
 import com.comptapocket.sms.presentation.HomeScreen
 import com.comptapocket.sms.presentation.LicenseScreen
 import com.comptapocket.sms.presentation.SettingsScreen
+import com.comptapocket.sms.presentation.SingleLineText
 import com.comptapocket.sms.worker.SyncService
 import com.google.firebase.messaging.FirebaseMessaging
 
@@ -139,21 +143,7 @@ class MainActivity : ComponentActivity() {
             var showSettings by remember { mutableStateOf(false) }
             var clientForReminder by remember { mutableStateOf<ClientEntity?>(null) }
 
-            val colorScheme = lightColorScheme(
-                primary = Color(0xFF0D47A1), // Bleu marine comptable
-                onPrimary = Color.White,
-                primaryContainer = Color(0xFFD6E4FF),
-                onPrimaryContainer = Color(0xFF001B3E),
-                secondary = Color(0xFFB78103), // Or / Médaille
-                onSecondary = Color.White,
-                secondaryContainer = Color(0xFFFFDF9E),
-                onSecondaryContainer = Color(0xFF261900),
-                background = Color(0xFFF8F9FE),
-                surface = Color.White,
-                surfaceVariant = Color(0xFFEDF1F8)
-            )
-
-            MaterialTheme(colorScheme = colorScheme) {
+            ComptaPocketTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -165,20 +155,53 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(viewModel = viewModel, onBack = { showSettings = false })
                         } else {
                             Scaffold(
+                                containerColor = ComptaPalette.Background,
                                 bottomBar = {
-                                    NavigationBar {
-                                        NavigationBarItem(
-                                            icon = { Icon(Icons.Default.DateRange, contentDescription = null) },
-                                            label = { Text("Échéances & SMS") },
-                                            selected = currentTab == MainNavigationTab.REMINDERS,
-                                            onClick = { currentTab = MainNavigationTab.REMINDERS }
-                                        )
-                                        NavigationBarItem(
-                                            icon = { Icon(Icons.Default.Person, contentDescription = null) },
-                                            label = { Text("Base Clients") },
-                                            selected = currentTab == MainNavigationTab.CLIENT_DATABASE,
-                                            onClick = { currentTab = MainNavigationTab.CLIENT_DATABASE }
-                                        )
+                                    Surface(
+                                        color = ComptaPalette.Surface,
+                                        shadowElevation = 10.dp
+                                    ) {
+                                        NavigationBar(
+                                            containerColor = ComptaPalette.Surface,
+                                            tonalElevation = 0.dp
+                                        ) {
+                                            NavigationBarItem(
+                                                icon = { Icon(Icons.Default.DateRange, contentDescription = null) },
+                                                label = {
+                                                    SingleLineText(
+                                                        text = "Échéances & SMS",
+                                                        fontWeight = if (currentTab == MainNavigationTab.REMINDERS) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium
+                                                    )
+                                                },
+                                                selected = currentTab == MainNavigationTab.REMINDERS,
+                                                onClick = { currentTab = MainNavigationTab.REMINDERS },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = ComptaPalette.NavyPrimary,
+                                                    selectedTextColor = ComptaPalette.NavyPrimary,
+                                                    indicatorColor = ComptaPalette.NavySoft,
+                                                    unselectedIconColor = ComptaPalette.TextMuted,
+                                                    unselectedTextColor = ComptaPalette.TextMuted
+                                                )
+                                            )
+                                            NavigationBarItem(
+                                                icon = { Icon(Icons.Default.Person, contentDescription = null) },
+                                                label = {
+                                                    SingleLineText(
+                                                        text = "Base Clients",
+                                                        fontWeight = if (currentTab == MainNavigationTab.CLIENT_DATABASE) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium
+                                                    )
+                                                },
+                                                selected = currentTab == MainNavigationTab.CLIENT_DATABASE,
+                                                onClick = { currentTab = MainNavigationTab.CLIENT_DATABASE },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = ComptaPalette.NavyPrimary,
+                                                    selectedTextColor = ComptaPalette.NavyPrimary,
+                                                    indicatorColor = ComptaPalette.NavySoft,
+                                                    unselectedIconColor = ComptaPalette.TextMuted,
+                                                    unselectedTextColor = ComptaPalette.TextMuted
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             ) { innerPadding ->

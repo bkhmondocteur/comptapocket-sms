@@ -2,36 +2,29 @@ package com.comptapocket.sms.presentation
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBox
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Done
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.comptapocket.sms.simulation.SimulationDateManager
 import com.comptapocket.sms.data.local.ClientCategory
 import com.comptapocket.sms.data.local.ClientReminderEntity
 import com.comptapocket.sms.data.local.ReminderType
+import com.comptapocket.sms.simulation.SimulationDateManager
 import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,10 +72,8 @@ fun ClientDialog(
     var language by remember { mutableStateOf(initialReminder?.language ?: "fr") }
     var texteSms by remember { mutableStateOf(initialReminder?.texteSms ?: "") }
 
-    // Toggle pour déplier la personnalisation manuelle des dates et du SMS
     var showManualCustomization by remember { mutableStateOf(initialReminder != null) }
 
-    // Recalcul automatique des dates légales et du texte SMS dès que la catégorie ou le type change
     LaunchedEffect(category, reminderType) {
         if (initialReminder == null) {
             val effectiveType = if (reminderType == ReminderType.PACK_COMPLET) ReminderType.DECLARATION_MENSUELLE else reminderType
@@ -100,7 +91,6 @@ fun ClientDialog(
         }
     }
 
-    // Mise à jour automatique de l'aperçu du SMS quand le nom change (si création)
     LaunchedEffect(clientName, dueDate, language) {
         if (initialReminder == null || texteSms.isBlank()) {
             val effectiveType = if (reminderType == ReminderType.PACK_COMPLET) ReminderType.DECLARATION_MENSUELLE else reminderType
@@ -116,10 +106,14 @@ fun ClientDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = ComptaPalette.Surface,
         title = {
-            Text(
-                if (initialReminder == null) "Ajouter un Client" else "Modifier le Client",
-                fontWeight = FontWeight.Bold
+            SingleLineText(
+                text = if (initialReminder == null) "Nouveau client & rappel" else "Modifier le rappel",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = ComptaPalette.TextPrimary
             )
         },
         text = {
@@ -127,72 +121,50 @@ fun ClientDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Menu déroulant 1 : Catégorie fiscale (Entreprise ou Personne physique)
-                var catDropdownExpanded by remember { mutableStateOf(false) }
+                // 1. Sélecteur segmenté de catégorie sur 1 ligne
+                SegmentedFilterBar(
+                    options = listOf(
+                        SegmentOption(ClientCategory.ENTREPRISE, "Société"),
+                        SegmentOption(ClientCategory.PERSONNE_PHYSIQUE, "Pers. physique")
+                    ),
+                    selectedValue = category,
+                    onSelect = { category = it }
+                )
 
-                ExposedDropdownMenuBox(
-                    expanded = catDropdownExpanded,
-                    onExpandedChange = { catDropdownExpanded = !catDropdownExpanded },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = if (category == ClientCategory.ENTREPRISE) "🏢 Entreprise (Société)" else "👤 Personne physique",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Catégorie fiscale du client *") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catDropdownExpanded) },
-                        leadingIcon = {
-                            Icon(if (category == ClientCategory.ENTREPRISE) Icons.Default.AccountBox else Icons.Default.Person, contentDescription = null)
-                        },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = catDropdownExpanded,
-                        onDismissRequest = { catDropdownExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("🏢 Entreprise (Société)") },
-                            onClick = {
-                                category = ClientCategory.ENTREPRISE
-                                catDropdownExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("👤 Personne physique") },
-                            onClick = {
-                                category = ClientCategory.PERSONNE_PHYSIQUE
-                                catDropdownExpanded = false
-                            }
-                        )
-                    }
-                }
-
-                // Nom du client / Raison sociale
+                // 2. Nom / Raison sociale
                 OutlinedTextField(
                     value = clientName,
                     onValueChange = { clientName = it },
-                    label = { Text(if (category == ClientCategory.ENTREPRISE) "Raison sociale / Société *" else "Nom & Prénom client *") },
-                    leadingIcon = {
-                        Icon(if (category == ClientCategory.ENTREPRISE) Icons.Default.AccountBox else Icons.Default.Person, contentDescription = null)
+                    label = {
+                        SingleLineText(
+                            if (category == ClientCategory.ENTREPRISE) "Raison sociale *" else "Nom et prénom *"
+                        )
                     },
+                    leadingIcon = {
+                        Icon(
+                            if (category == ClientCategory.ENTREPRISE) Icons.Default.AccountBox else Icons.Default.Person,
+                            contentDescription = null
+                        )
+                    },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Téléphone Mobile (SMS)
+                // 3. Téléphone Mobile
                 OutlinedTextField(
                     value = telephone,
                     onValueChange = { telephone = it },
-                    label = { Text("Numéro Mobile (SMS) *") },
-                    placeholder = { Text("ex: 98123456 ou +216...") },
+                    label = { SingleLineText("Téléphone mobile *") },
+                    placeholder = { SingleLineText("Ex: 98123456") },
                     leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone)
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                 )
 
-                // Menu déroulant 2 : Type d'échéance / Déclaration
+                // 4. Type d'échéance (menu déroulant épuré sur 1 ligne)
                 var typeDropdownExpanded by remember { mutableStateOf(false) }
 
                 ExposedDropdownMenuBox(
@@ -202,16 +174,17 @@ fun ClientDialog(
                 ) {
                     OutlinedTextField(
                         value = when (reminderType) {
-                            ReminderType.DECLARATION_MENSUELLE -> "📄 Déclaration mensuelle (TVA, RS...)"
-                            ReminderType.CNSS -> "🛡️ Cotisations CNSS (Trimestrielle)"
-                            ReminderType.ACOMPTES_PROVISIONNELS -> "💰 Acomptes provisionnels"
-                            ReminderType.PACK_COMPLET -> "⭐ Pack Complet (Mensuelle + CNSS + Acomptes)"
-                            ReminderType.AUTRE -> "📌 Autre rappel / échéance"
+                            ReminderType.DECLARATION_MENSUELLE -> "DM • Déclaration mensuelle"
+                            ReminderType.CNSS -> "CNSS • Cotisations sociales"
+                            ReminderType.ACOMPTES_PROVISIONNELS -> "AP • Acomptes provisionnels"
+                            ReminderType.PACK_COMPLET -> "Pack Complet (DM + CNSS + AP)"
+                            ReminderType.AUTRE -> "Autre échéance"
                             else -> reminderType
                         },
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Type d'échéance à programmer *") },
+                        singleLine = true,
+                        label = { SingleLineText("Type d'échéance *") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeDropdownExpanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                         colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
@@ -221,21 +194,21 @@ fun ClientDialog(
                         onDismissRequest = { typeDropdownExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("📄 Déclaration mensuelle (TVA, RS...)") },
+                            text = { SingleLineText("DM • Déclaration mensuelle") },
                             onClick = {
                                 reminderType = ReminderType.DECLARATION_MENSUELLE
                                 typeDropdownExpanded = false
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("🛡️ Cotisations CNSS (Trimestrielle)") },
+                            text = { SingleLineText("CNSS • Cotisations sociales") },
                             onClick = {
                                 reminderType = ReminderType.CNSS
                                 typeDropdownExpanded = false
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("💰 Acomptes provisionnels") },
+                            text = { SingleLineText("AP • Acomptes provisionnels") },
                             onClick = {
                                 reminderType = ReminderType.ACOMPTES_PROVISIONNELS
                                 typeDropdownExpanded = false
@@ -243,7 +216,7 @@ fun ClientDialog(
                         )
                         if (initialReminder == null) {
                             DropdownMenuItem(
-                                text = { Text("⭐ Pack Complet (Mensuelle + CNSS + Acomptes)") },
+                                text = { SingleLineText("Pack Complet (DM + CNSS + AP)") },
                                 onClick = {
                                     reminderType = ReminderType.PACK_COMPLET
                                     typeDropdownExpanded = false
@@ -251,7 +224,7 @@ fun ClientDialog(
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("📌 Autre rappel / échéance") },
+                            text = { SingleLineText("Autre échéance") },
                             onClick = {
                                 reminderType = ReminderType.AUTRE
                                 typeDropdownExpanded = false
@@ -260,102 +233,124 @@ fun ClientDialog(
                     }
                 }
 
-                // Carte récapitulative des dates automatiques calculées selon les réglages
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(8.dp),
+                // 5. Aperçu synthétique de la programmation
+                val schedulePreview = viewModel.computeInitialSchedule(
+                    category,
+                    if (reminderType == ReminderType.PACK_COMPLET) ReminderType.DECLARATION_MENSUELLE else reminderType
+                )
+
+                Surface(
+                    color = ComptaPalette.NavySoft,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ComptaPalette.NavyPrimary.copy(alpha = 0.18f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val schedulePreview = viewModel.computeInitialSchedule(
-                            category,
-                            if (reminderType == ReminderType.PACK_COMPLET) ReminderType.DECLARATION_MENSUELLE else reminderType
-                        )
-
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Done, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = ComptaPalette.NavyPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                "Dates & Envois automatisés (Réglages)",
+                            SingleLineText(
+                                text = "Planification automatique",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.primary
+                                color = ComptaPalette.NavyPrimary
                             )
                         }
+
                         if (reminderType == ReminderType.PACK_COMPLET) {
                             Text(
-                                "⭐ Pack Complet : 3 rappels périodiques (Mensuelle, CNSS et Acomptes) seront enregistrés en base. Les échéances actives seront envoyées immédiatement, puis renouvelées périodiquement.",
+                                text = "3 rappels périodiques (DM, CNSS et AP) seront créés selon les dates de cette catégorie.",
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = ComptaPalette.TextSecondary
                             )
                         } else if (schedulePreview.shouldSendImmediately) {
-                            Text(
-                                "⚡ Envoi Immédiat : Client ajouté dans la période active (avant le 15 / dans l'intervalle). Le premier SMS sera envoyé immédiatement pour ce mois, puis les prochains rappels seront renouvelés périodiquement.",
+                            SingleLineText(
+                                text = "Envoi immédiat pour l'échéance en cours",
                                 fontSize = 12.sp,
-                                color = Color(0xFFE65100),
-                                fontWeight = FontWeight.SemiBold
+                                color = ComptaPalette.PendingFg,
+                                fontWeight = FontWeight.Bold
+                            )
+                            SingleLineText(
+                                text = "Échéance légale : $dueDate",
+                                fontSize = 11.5.sp,
+                                color = ComptaPalette.TextSecondary
                             )
                         } else {
-                            Text(
-                                "📅 Date limite légale : $dueDate\n⏰ Envoi programmé le : $sendDate à $sendTime\n(Les rappels suivants seront ensuite renouvelés périodiquement)",
+                            SingleLineText(
+                                text = "Échéance légale : $dueDate",
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.SemiBold,
+                                color = ComptaPalette.TextPrimary
+                            )
+                            SingleLineText(
+                                text = "Envoi prévu : $sendDate à $sendTime",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ComptaPalette.NavyPrimary
                             )
                         }
                     }
                 }
 
-                // Section dépliable : Coordonnées secondaires & Personnalisation manuelle (Optionnel)
+                // 6. Options avancées dépliables
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable { showManualCustomization = !showManualCustomization }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        if (showManualCustomization) "Masquer les options manuelles" else "⚙️ Personnalisation manuelle (Optionnel)",
+                    SingleLineText(
+                        text = if (showManualCustomization) "Masquer les options" else "Options avancées (dates, SMS, MF)",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+                        fontWeight = FontWeight.Bold,
+                        color = ComptaPalette.NavyPrimary
                     )
                     Icon(
                         if (showManualCustomization) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = ComptaPalette.NavyPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
 
                 if (showManualCustomization) {
-                    // Email
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        label = { Text("Email (optionnel)") },
-                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email)
-                    )
-
-                    // Matricule fiscal
                     OutlinedTextField(
                         value = taxId,
                         onValueChange = { taxId = it },
-                        label = { Text("Matricule Fiscal (optionnel)") },
-                        placeholder = { Text("ex: 1234567/A/M/000") },
+                        label = { SingleLineText("Matricule fiscal") },
+                        placeholder = { SingleLineText("Ex: 1234567/A/M/000") },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // Date limite manuelle
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { SingleLineText("Adresse email") },
+                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    )
+
                     OutlinedTextField(
                         value = dueDate,
                         onValueChange = { dueDate = it },
-                        label = { Text("Date limite personnalisée") },
-                        modifier = Modifier.fillMaxWidth(),
+                        label = { SingleLineText("Date limite") },
+                        singleLine = true,
                         readOnly = true,
+                        modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             IconButton(onClick = {
                                 val cal = SimulationDateManager.getTodayCalendar()
@@ -373,12 +368,11 @@ fun ClientDialog(
                                     cal.get(Calendar.DAY_OF_MONTH)
                                 ).show()
                             }) {
-                                Icon(Icons.Default.DateRange, contentDescription = "Choisir date limite")
+                                Icon(Icons.Default.DateRange, contentDescription = "Choisir date")
                             }
                         }
                     )
 
-                    // Date et heure d'envoi SMS manuelles
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -386,9 +380,10 @@ fun ClientDialog(
                         OutlinedTextField(
                             value = sendDate,
                             onValueChange = { sendDate = it },
-                            label = { Text("Date d'envoi") },
-                            modifier = Modifier.weight(1.2f),
+                            label = { SingleLineText("Date d'envoi") },
+                            singleLine = true,
                             readOnly = true,
+                            modifier = Modifier.weight(1.25f),
                             trailingIcon = {
                                 IconButton(onClick = {
                                     val cal = SimulationDateManager.getTodayCalendar()
@@ -402,7 +397,7 @@ fun ClientDialog(
                                         cal.get(Calendar.DAY_OF_MONTH)
                                     ).show()
                                 }) {
-                                    Icon(Icons.Default.DateRange, contentDescription = "Choisir date envoi")
+                                    Icon(Icons.Default.DateRange, contentDescription = "Date")
                                 }
                             }
                         )
@@ -410,9 +405,10 @@ fun ClientDialog(
                         OutlinedTextField(
                             value = sendTime,
                             onValueChange = { sendTime = it },
-                            label = { Text("Heure") },
-                            modifier = Modifier.weight(0.8f),
+                            label = { SingleLineText("Heure") },
+                            singleLine = true,
                             readOnly = true,
+                            modifier = Modifier.weight(0.85f),
                             trailingIcon = {
                                 IconButton(onClick = {
                                     TimePickerDialog(
@@ -423,20 +419,21 @@ fun ClientDialog(
                                         9, 0, true
                                     ).show()
                                 }) {
-                                    Icon(Icons.Default.Notifications, contentDescription = "Choisir heure")
+                                    Icon(Icons.Default.Notifications, contentDescription = "Heure")
                                 }
                             }
                         )
                     }
 
-                    // Message SMS personnalisé
                     OutlinedTextField(
                         value = texteSms,
                         onValueChange = { texteSms = it },
-                        label = { Text("Texte du SMS personnalisé") },
-                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        label = { SingleLineText("Message SMS") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(115.dp),
                         supportingText = {
-                            Text("${texteSms.length} car. | Balises: [Nom], [Date_Echeance], [Cabinet]")
+                            SingleLineText("${texteSms.length} car. • [Nom], [Date_Echeance], [Cabinet]")
                         }
                     )
                 }
@@ -463,12 +460,15 @@ fun ClientDialog(
                 },
                 enabled = clientName.isNotBlank() && telephone.isNotBlank()
             ) {
-                Text(if (initialReminder == null) "Enregistrer le Client" else "Mettre à jour")
+                SingleLineText(
+                    text = if (initialReminder == null) "Enregistrer" else "Mettre à jour",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler")
+                SingleLineText("Annuler")
             }
         }
     )

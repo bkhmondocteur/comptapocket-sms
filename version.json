@@ -1,8 +1,8 @@
 {
-  "versionCode": 10,
-  "versionName": "1.0.9",
-  "releaseDate": "2026-11-19",
-  "changelog": "- 🎯 Séparation stricte des échéances par catégorie fiscale (15 pour Personne physique, 28 pour Entreprise)\n- 🔒 Cloisonnement total des rappels : les clients partageant un numéro de téléphone ne mélangent plus leurs cartes ni leurs déclarations\n- 🛠️ Réconciliation et nettoyage automatique de la base de données au démarrage\n- 👤 Affichage lisible des clients sans nom dans la base de données",
-  "downloadUrl": "https://github.com/bkhmondocteur/comptapocket-sms/releases/download/v1.0.9/ComptaPocket-SMS.apk",
+  "versionCode": 11,
+  "versionName": "1.1.0",
+  "releaseDate": "2026-12-05",
+  "changelog": "- ✨ Nouvelle interface Exécutive Bleu Marine Royal & Or ultra-épurée\n- 📏 Ergonomie stricte sur 1 ligne : aucun mot, bouton, filtre ou libellé coupé sur 2 lignes\n- 🎛️ Sélecteurs segmentés rapides (Sociétés / Physiques) et barre de recherche compacte\n- 📇 Cartes clients redesignées avec accès direct (Appel, Modification rapide de date d'envoi, Aperçu SMS)",
+  "downloadUrl": "https://github.com/bkhmondocteur/comptapocket-sms/releases/download/v1.1.0/ComptaPocket-SMS.apk",
   "releaseUrl": "https://github.com/bkhmondocteur/comptapocket-sms/releases/latest"
 }

@@ -1,9 +1,9 @@
 package com.comptapocket.sms.presentation
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -22,7 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.comptapocket.sms.data.local.ClientCategory
@@ -54,18 +56,18 @@ fun ClientDatabaseScreen(
     val physiquesCount = allClients.count { it.category == ClientCategory.PERSONNE_PHYSIQUE }
 
     Scaffold(
+        containerColor = ComptaPalette.Background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Base de données Clients", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        Text("$totalCount client(s) répertorié(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
+            ExecutiveTopHeader(
+                title = "Base Clients",
+                subtitle = "$totalCount client(s) répertorié(s)",
+                showLogo = true,
                 actions = {
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Paramètres")
-                    }
+                    HeaderActionButton(
+                        icon = Icons.Default.Settings,
+                        contentDescription = "Paramètres",
+                        onClick = onNavigateToSettings
+                    )
                 }
             )
         },
@@ -75,8 +77,11 @@ fun ClientDatabaseScreen(
                     editingClient = null
                     showEditDialog = true
                 },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Nouveau Client") }
+                containerColor = ComptaPalette.NavyPrimary,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(16.dp),
+                icon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                text = { SingleLineText("Nouveau", fontWeight = FontWeight.Bold, fontSize = 13.5.sp) }
             )
         }
     ) { paddingValues ->
@@ -85,69 +90,59 @@ fun ClientDatabaseScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Synthèse des clients
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceAround
-                ) {
-                    StatBadge("👥 Total", totalCount.toString(), MaterialTheme.colorScheme.primary)
-                    StatBadge("🏢 Sociétés", entreprisesCount.toString(), Color(0xFF1E88E5))
-                    StatBadge("👤 Pers. physiques", physiquesCount.toString(), Color(0xFF8E24AA))
-                }
-            }
-
-            // Barre de recherche
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { viewModel.setClientSearchQuery(it) },
-                placeholder = { Text("Rechercher client, téléphone, matricule, email...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.setClientSearchQuery("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "Effacer")
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                singleLine = true
+            // 1. Synthèse KPI interactive sur 1 ligne stricte
+            ExecutiveKpiStrip(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                metrics = listOf(
+                    KpiMetric(
+                        label = "Total",
+                        count = totalCount,
+                        accentColor = ComptaPalette.NavyPrimary,
+                        selected = categoryFilter == "ALL",
+                        onClick = { viewModel.setClientCategoryFilter("ALL") }
+                    ),
+                    KpiMetric(
+                        label = "Sociétés",
+                        count = entreprisesCount,
+                        accentColor = ComptaPalette.EntrepriseFg,
+                        selected = categoryFilter == ClientCategory.ENTREPRISE,
+                        onClick = { viewModel.setClientCategoryFilter(ClientCategory.ENTREPRISE) }
+                    ),
+                    KpiMetric(
+                        label = "Physiques",
+                        count = physiquesCount,
+                        accentColor = ComptaPalette.PhysiqueFg,
+                        selected = categoryFilter == ClientCategory.PERSONNE_PHYSIQUE,
+                        onClick = { viewModel.setClientCategoryFilter(ClientCategory.PERSONNE_PHYSIQUE) }
+                    )
+                )
             )
 
-            // Filtres rapides de catégorie
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = categoryFilter == "ALL",
-                    onClick = { viewModel.setClientCategoryFilter("ALL") },
-                    label = { Text("Tous ($totalCount)") }
-                )
-                FilterChip(
-                    selected = categoryFilter == ClientCategory.ENTREPRISE,
-                    onClick = { viewModel.setClientCategoryFilter(ClientCategory.ENTREPRISE) },
-                    label = { Text("🏢 Sociétés ($entreprisesCount)") }
-                )
-                FilterChip(
-                    selected = categoryFilter == ClientCategory.PERSONNE_PHYSIQUE,
-                    onClick = { viewModel.setClientCategoryFilter(ClientCategory.PERSONNE_PHYSIQUE) },
-                    label = { Text("👤 Pers. physiques ($physiquesCount)") }
-                )
-            }
+            // 2. Barre de recherche compacte (placeholder 1 ligne garantie)
+            CompactSearchField(
+                value = searchQuery,
+                onValueChange = { viewModel.setClientSearchQuery(it) },
+                placeholder = "Rechercher nom, tél ou matricule...",
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
 
-            // Liste des clients
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 3. Sélecteur segmenté 3 colonnes (aucun débordement ni mot sur 2 lignes)
+            SegmentedFilterBar(
+                options = listOf(
+                    SegmentOption("ALL", "Tous ($totalCount)"),
+                    SegmentOption(ClientCategory.ENTREPRISE, "Sociétés ($entreprisesCount)"),
+                    SegmentOption(ClientCategory.PERSONNE_PHYSIQUE, "Physiques ($physiquesCount)")
+                ),
+                selectedValue = categoryFilter,
+                onSelect = { viewModel.setClientCategoryFilter(it) },
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 4. Liste des fiches clients
             if (clients.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -155,32 +150,51 @@ fun ClientDatabaseScreen(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Default.Person,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            "Aucun client dans la base",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            "Cliquez sur 'Nouveau Client' pour enregistrer une société ou une personne physique dans votre annuaire comptable.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = ComptaPalette.Surface,
+                        border = BorderStroke(1.dp, ComptaPalette.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(ComptaPalette.NavySoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Person,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                    tint = ComptaPalette.NavyPrimary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            SingleLineText(
+                                text = "Aucun client enregistré",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ComptaPalette.TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Appuyez sur « Nouveau » pour ajouter une société ou une personne physique à votre annuaire.",
+                                fontSize = 13.sp,
+                                color = ComptaPalette.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 80.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(clients, key = { it.id }) { client ->
@@ -207,8 +221,10 @@ fun ClientDatabaseScreen(
                                 onAddReminderForClient(client)
                             },
                             onCall = {
-                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${client.telephone}"))
-                                context.startActivity(intent)
+                                if (client.telephone.isNotBlank()) {
+                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${client.telephone}"))
+                                    context.startActivity(intent)
+                                }
                             }
                         )
                     }
@@ -217,7 +233,6 @@ fun ClientDatabaseScreen(
         }
     }
 
-    // Dialogue d'ajout ou de modification d'un client dans la base de données
     if (showEditDialog) {
         ClientDataDialog(
             client = editingClient,
@@ -240,7 +255,7 @@ fun ClientDatabaseScreen(
                         address = address,
                         notes = notes
                     )
-                    Toast.makeText(context, "Données du client mises à jour avec succès", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Client mis à jour", Toast.LENGTH_SHORT).show()
                 } else {
                     viewModel.addClientToDatabase(
                         clientName = name,
@@ -251,7 +266,7 @@ fun ClientDatabaseScreen(
                         address = address,
                         notes = notes
                     )
-                    Toast.makeText(context, "Client enregistré dans la base de données", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Client enregistré", Toast.LENGTH_SHORT).show()
                 }
                 showEditDialog = false
                 editingClient = null
@@ -259,13 +274,24 @@ fun ClientDatabaseScreen(
         )
     }
 
-    // Confirmation de suppression
     clientToDelete?.let { client ->
         AlertDialog(
             onDismissRequest = { clientToDelete = null },
-            title = { Text("Supprimer ce client ?") },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ComptaPalette.Surface,
+            title = {
+                SingleLineText(
+                    text = "Supprimer ce client ?",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            },
             text = {
-                Text("Voulez-vous supprimer le client '${client.clientName}' de la base de données ainsi que toutes ses échéances programmées ?")
+                Text(
+                    text = "Voulez-vous supprimer « ${client.clientName.ifBlank { client.telephone }} » de la base ainsi que toutes ses échéances programmées ?",
+                    fontSize = 14.sp,
+                    color = ComptaPalette.TextSecondary
+                )
             },
             confirmButton = {
                 Button(
@@ -274,14 +300,14 @@ fun ClientDatabaseScreen(
                         Toast.makeText(context, "Client et échéances supprimés", Toast.LENGTH_SHORT).show()
                         clientToDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(containerColor = ComptaPalette.DangerFg)
                 ) {
-                    Text("Supprimer")
+                    SingleLineText("Supprimer", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { clientToDelete = null }) {
-                    Text("Annuler")
+                    SingleLineText("Annuler")
                 }
             }
         )
@@ -298,127 +324,191 @@ fun ClientDirectoryCard(
     onCall: () -> Unit
 ) {
     val isEntreprise = client.category == ClientCategory.ENTREPRISE
-    val categoryColor = if (isEntreprise) Color(0xFF1976D2) else Color(0xFF7B1FA2)
-    val categoryBg = if (isEntreprise) Color(0xFFE3F2FD) else Color(0xFFF3E5F5)
+    val catFg = if (isEntreprise) ComptaPalette.EntrepriseFg else ComptaPalette.PhysiqueFg
+    val catBg = if (isEntreprise) ComptaPalette.EntrepriseBg else ComptaPalette.PhysiqueBg
+    val catBorder = if (isEntreprise) ComptaPalette.EntrepriseBorder else ComptaPalette.PhysiqueBorder
+    val catShort = if (isEntreprise) "Société" else "Physique"
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(16.dp),
+        color = ComptaPalette.Surface,
+        border = BorderStroke(1.dp, ComptaPalette.Border),
+        shadowElevation = 1.5.dp
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Ligne d'en-tête : Avatar + Nom + Catégorie
+        Column(modifier = Modifier.padding(12.dp)) {
+            // 1. En-tête : Badge Catégorie + Nom + Coordonnées + Appel rapide
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(categoryBg),
-                        contentAlignment = Alignment.Center
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = catBg,
+                        border = BorderStroke(1.dp, catBorder),
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Text(
-                            text = if (isEntreprise) "🏢" else "👤",
-                            fontSize = 20.sp
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isEntreprise) Icons.Default.AccountBox else Icons.Default.Person,
+                                contentDescription = null,
+                                tint = catFg,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = client.clientName.ifBlank { if (isEntreprise) "Société sans nom" else "Personne physique" },
+                        SingleLineText(
+                            text = client.clientName.ifBlank {
+                                if (isEntreprise) "Société sans nom" else "Personne physique"
+                            },
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = ComptaPalette.TextPrimary
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(5.dp),
+                                color = catBg
+                            ) {
+                                SingleLineText(
+                                    text = catShort,
+                                    color = catFg,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                )
+                            }
+                            SingleLineText(
+                                text = if (!client.taxId.isNullOrBlank()) {
+                                    "${client.telephone} • MF ${client.taxId}"
+                                } else {
+                                    client.telephone
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = ComptaPalette.TextSecondary
+                            )
+                        }
                     }
                 }
 
-                // Bouton Appel rapide
-                IconButton(onClick = onCall, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Phone, contentDescription = "Appeler", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
+                Spacer(modifier = Modifier.width(6.dp))
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Coordonnées détaillées
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(client.telephone, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                }
-
-                if (!client.taxId.isNullOrBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("MF: ${client.taxId}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                SmallTonalIconButton(
+                    icon = Icons.Default.Phone,
+                    tint = ComptaPalette.SentFg,
+                    bg = ComptaPalette.SentBg,
+                    contentDescription = "Appeler",
+                    onClick = onCall
+                )
             }
 
             if (!client.email.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(client.email, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        Icons.Default.Email,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = ComptaPalette.TextMuted
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    SingleLineText(
+                        text = client.email,
+                        fontSize = 12.sp,
+                        color = ComptaPalette.TextSecondary
+                    )
                 }
             }
 
-            // Échéances / Rappels configurés pour ce client
-            Spacer(modifier = Modifier.height(8.dp))
+            // 2. Liste condensée des échéances du client (1 ligne par échéance)
+            Spacer(modifier = Modifier.height(10.dp))
             Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                shape = RoundedCornerShape(8.dp),
+                color = ComptaPalette.SurfaceSubtle,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, ComptaPalette.Border),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "${reminders.size} rappel(s) enregistré(s) :",
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    SingleLineText(
+                        text = "${reminders.size} rappel(s) enregistré(s)",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = FontWeight.Bold,
+                        color = ComptaPalette.TextMuted
                     )
+
                     if (reminders.isEmpty()) {
-                        Text("Aucun rappel actif. Cliquez sur 'Ajouter Rappel' pour planifier une échéance.", fontSize = 11.sp, color = Color.Gray)
+                        SingleLineText(
+                            text = "Aucune échéance active",
+                            fontSize = 11.5.sp,
+                            color = ComptaPalette.TextMuted
+                        )
                     } else {
                         reminders.forEach { rem ->
+                            val (tBg, tFg, tCode) = when (rem.reminderType) {
+                                ReminderType.DECLARATION_MENSUELLE -> Triple(ComptaPalette.DmBg, ComptaPalette.DmFg, "DM")
+                                ReminderType.CNSS -> Triple(ComptaPalette.CnssBg, ComptaPalette.CnssFg, "CNSS")
+                                ReminderType.ACOMPTES_PROVISIONNELS -> Triple(ComptaPalette.ApBg, ComptaPalette.ApFg, "AP")
+                                else -> Triple(ComptaPalette.OtherBg, ComptaPalette.OtherFg, "Autre")
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        when (rem.reminderType) {
-                                            ReminderType.DECLARATION_MENSUELLE -> "📄 DM"
-                                            ReminderType.CNSS -> "🛡️ CNSS"
-                                            ReminderType.ACOMPTES_PROVISIONNELS -> "💰 AP"
-                                            else -> "📌 ${rem.reminderType}"
-                                        },
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Surface(
+                                        color = tBg,
+                                        shape = RoundedCornerShape(5.dp)
+                                    ) {
+                                        SingleLineText(
+                                            text = tCode,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = tFg,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(7.dp))
+                                    SingleLineText(
+                                        text = rem.dueDate,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ComptaPalette.TextPrimary
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("(${rem.dueDate})", fontSize = 11.sp, color = Color.Gray)
                                 }
 
-                                if (rem.smsEnvoye) {
-                                    Text("✅ Envoyé", fontSize = 11.sp, color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
-                                } else {
-                                    Text("⏳ En attente", fontSize = 11.sp, color = Color(0xFFE65100), fontWeight = FontWeight.Bold)
+                                Surface(
+                                    color = if (rem.smsEnvoye) ComptaPalette.SentBg else ComptaPalette.PendingBg,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    SingleLineText(
+                                        text = if (rem.smsEnvoye) "Envoyé" else "En attente",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (rem.smsEnvoye) ComptaPalette.SentFg else ComptaPalette.PendingFg,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
                                 }
                             }
                         }
@@ -426,32 +516,54 @@ fun ClientDirectoryCard(
                 }
             }
 
-            // Barre d'actions
-            Spacer(modifier = Modifier.height(8.dp))
-            Divider()
-            Spacer(modifier = Modifier.height(4.dp))
-
+            // 3. Barre d'actions inférieure épurée (1 ligne stricte)
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
+                Surface(
                     onClick = onAddReminder,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    shape = RoundedCornerShape(9.dp),
+                    color = ComptaPalette.NavySoft,
+                    border = BorderStroke(1.dp, ComptaPalette.NavyPrimary.copy(alpha = 0.20f))
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Ajouter Rappel", fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = ComptaPalette.NavyPrimary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        SingleLineText(
+                            text = "Nouveau rappel",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ComptaPalette.NavyPrimary
+                        )
+                    }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "Modifier client", tint = MaterialTheme.colorScheme.primary)
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "Supprimer client", tint = MaterialTheme.colorScheme.error)
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SmallTonalIconButton(
+                        icon = Icons.Default.Edit,
+                        tint = ComptaPalette.NavyPrimary,
+                        bg = ComptaPalette.NavySoft,
+                        contentDescription = "Modifier client",
+                        onClick = onEdit
+                    )
+                    SmallTonalIconButton(
+                        icon = Icons.Default.Delete,
+                        tint = ComptaPalette.DangerFg,
+                        bg = ComptaPalette.DangerBg,
+                        contentDescription = "Supprimer client",
+                        onClick = onDelete
+                    )
                 }
             }
         }
@@ -481,14 +593,16 @@ fun ClientDataDialog(
     var address by remember { mutableStateOf(client?.address ?: "") }
     var notes by remember { mutableStateOf(client?.notes ?: "") }
 
-    var catDropdownExpanded by remember { mutableStateOf(false) }
-
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = ComptaPalette.Surface,
         title = {
-            Text(
-                if (client == null) "Ajouter un Client à la Base" else "Modifier les Données du Client",
-                fontWeight = FontWeight.Bold
+            SingleLineText(
+                text = if (client == null) "Nouveau client" else "Modifier le client",
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = ComptaPalette.TextPrimary
             )
         },
         text = {
@@ -498,93 +612,71 @@ fun ClientDataDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Catégorie
-                ExposedDropdownMenuBox(
-                    expanded = catDropdownExpanded,
-                    onExpandedChange = { catDropdownExpanded = !catDropdownExpanded },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = if (category == ClientCategory.ENTREPRISE) "🏢 Entreprise / Société" else "👤 Personne physique",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Catégorie fiscale *") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catDropdownExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = catDropdownExpanded,
-                        onDismissRequest = { catDropdownExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("🏢 Entreprise / Société") },
-                            onClick = {
-                                category = ClientCategory.ENTREPRISE
-                                catDropdownExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("👤 Personne physique") },
-                            onClick = {
-                                category = ClientCategory.PERSONNE_PHYSIQUE
-                                catDropdownExpanded = false
-                            }
-                        )
-                    }
-                }
+                // Sélecteur segmenté de catégorie (1 clic direct, 0 menu déroulant lourd)
+                SegmentedFilterBar(
+                    options = listOf(
+                        SegmentOption(ClientCategory.ENTREPRISE, "Société"),
+                        SegmentOption(ClientCategory.PERSONNE_PHYSIQUE, "Pers. physique")
+                    ),
+                    selectedValue = category,
+                    onSelect = { category = it }
+                )
 
-                // Nom / Raison sociale
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(if (category == ClientCategory.ENTREPRISE) "Raison sociale / Nom Société *" else "Nom & Prénom client *") },
+                    label = {
+                        SingleLineText(
+                            if (category == ClientCategory.ENTREPRISE) "Raison sociale *" else "Nom et prénom *"
+                        )
+                    },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Téléphone Mobile
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("Numéro Mobile (SMS) *") },
-                    placeholder = { Text("ex: 98123456") },
+                    label = { SingleLineText("Téléphone mobile *") },
+                    placeholder = { SingleLineText("Ex: 98123456") },
                     leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone)
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                 )
 
-                // Matricule fiscal
                 OutlinedTextField(
                     value = taxId,
                     onValueChange = { taxId = it },
-                    label = { Text("Matricule Fiscal (optionnel)") },
-                    placeholder = { Text("ex: 1234567/A/M/000") },
+                    label = { SingleLineText("Matricule fiscal") },
+                    placeholder = { SingleLineText("Ex: 1234567/A/M/000") },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Email
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
-                    label = { Text("Email (optionnel)") },
+                    label = { SingleLineText("Adresse email") },
                     leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Email)
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                 )
 
-                // Adresse
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
-                    label = { Text("Adresse / Ville (optionnel)") },
+                    label = { SingleLineText("Adresse / Ville") },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Remarques / Notes
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes internes (optionnel)") },
+                    label = { SingleLineText("Notes internes") },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -598,12 +690,15 @@ fun ClientDataDialog(
                 },
                 enabled = name.isNotBlank() && phone.isNotBlank()
             ) {
-                Text(if (client == null) "Enregistrer" else "Mettre à jour")
+                SingleLineText(
+                    text = if (client == null) "Enregistrer" else "Mettre à jour",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler")
+                SingleLineText("Annuler")
             }
         }
     )

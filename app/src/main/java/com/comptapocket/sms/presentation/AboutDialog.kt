@@ -1,7 +1,8 @@
 package com.comptapocket.sms.presentation
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -11,13 +12,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +42,8 @@ fun AboutDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = ComptaPalette.Surface,
         title = null,
         text = {
             Column(
@@ -51,61 +52,66 @@ fun AboutDialog(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                // Logo officiel
-                Image(
-                    painter = painterResource(id = R.drawable.app_logo),
-                    contentDescription = "Logo ComptaPocket SMS",
+                Box(
                     modifier = Modifier
-                        .size(80.dp)
+                        .size(82.dp)
                         .clip(CircleShape)
-                )
+                        .border(2.dp, ComptaPalette.GoldPrimary, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.app_logo),
+                        contentDescription = "Logo ComptaPocket SMS",
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Text(
+                SingleLineText(
                     text = "ComptaPocket SMS",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = MaterialTheme.colorScheme.primary
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 19.sp,
+                    color = ComptaPalette.NavyPrimary
                 )
 
-                Text(
-                    text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(8.dp),
+                    color = ComptaPalette.NavySoft,
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    SingleLineText(
+                        text = "Version ${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ComptaPalette.NavyPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Surface(
+                    color = ComptaPalette.SurfaceSubtle,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ComptaPalette.Border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Solution professionnelle de gestion et d'automatisation des échéances fiscales (DM, AP) et sociales (CNSS) pour cabinets d'expertise comptable et de comptabilité.",
-                        fontSize = 11.sp,
+                        text = "Solution professionnelle d'automatisation des rappels fiscaux (DM, AP) et sociaux (CNSS) pour cabinets comptables.",
+                        fontSize = 12.sp,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(10.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        modifier = Modifier.padding(12.dp),
+                        color = ComptaPalette.TextSecondary
                     )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                Divider()
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Section Mise à jour
-                Text(
-                    text = "Mises à jour de l'application",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
 
                 if (isChecking) {
                     Row(
@@ -113,52 +119,53 @@ fun AboutDialog(
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(vertical = 8.dp)
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Vérification sur GitHub...", fontSize = 12.sp)
+                        SingleLineText("Vérification en cours...", fontSize = 12.5.sp, color = ComptaPalette.TextSecondary)
                     }
                 } else if (updateResult != null) {
                     val info = updateResult!!
                     if (info.hasUpdate) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0)),
+                        Surface(
+                            color = ComptaPalette.PendingBg,
+                            border = BorderStroke(1.dp, ComptaPalette.PendingBorder),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
+                            Column(modifier = Modifier.padding(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFFE65100), modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = ComptaPalette.PendingFg, modifier = Modifier.size(17.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Nouvelle version v${info.latestVersion} disponible !",
+                                    SingleLineText(
+                                        text = "Version v${info.latestVersion} disponible",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
-                                        color = Color(0xFFE65100)
+                                        color = ComptaPalette.PendingFg
                                     )
                                 }
                                 if (info.changelog.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = info.changelog,
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF5D4037)
+                                        fontSize = 11.5.sp,
+                                        color = ComptaPalette.TextSecondary
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Button(
-                                    onClick = {
-                                        UpdateManager.startDownload(context, info.downloadUrl)
-                                    },
+                                    onClick = { UpdateManager.startDownload(context, info.downloadUrl) },
                                     modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE65100))
+                                    colors = ButtonDefaults.buttonColors(containerColor = ComptaPalette.PendingFg)
                                 ) {
-                                    Text("📥 Télécharger la mise à jour (APK)", fontSize = 12.sp)
+                                    SingleLineText("Télécharger la mise à jour", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
                     } else {
                         Surface(
-                            color = Color(0xFFE8F5E9),
-                            shape = RoundedCornerShape(8.dp),
+                            color = ComptaPalette.SentBg,
+                            border = BorderStroke(1.dp, ComptaPalette.SentBorder),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -166,13 +173,13 @@ fun AboutDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF2E7D32), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ComptaPalette.SentFg, modifier = Modifier.size(17.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Votre application est à jour (v${info.currentVersion})",
-                                    fontSize = 12.sp,
+                                SingleLineText(
+                                    text = "Application à jour (v${info.currentVersion})",
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF2E7D32)
+                                    color = ComptaPalette.SentFg
                                 )
                             }
                         }
@@ -180,13 +187,13 @@ fun AboutDialog(
                 } else if (checkError != null) {
                     Text(
                         text = checkError ?: "",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        color = ComptaPalette.DangerFg,
                         textAlign = TextAlign.Center
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedButton(
                     onClick = {
@@ -195,36 +202,26 @@ fun AboutDialog(
                         updateResult = null
                         coroutineScope.launch {
                             try {
-                                val res = UpdateManager.checkUpdate()
-                                updateResult = res
+                                updateResult = UpdateManager.checkUpdate()
                             } catch (e: Exception) {
-                                checkError = "Impossible de joindre le serveur GitHub."
+                                checkError = "Serveur de mise à jour injoignable."
                             } finally {
                                 isChecking = false
                             }
                         }
                     },
+                    shape = RoundedCornerShape(11.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Vérifier les mises à jour", fontSize = 13.sp)
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                TextButton(
-                    onClick = {
-                        UpdateManager.startDownload(context, UpdateManager.REPO_URL)
-                    }
-                ) {
-                    Text("Consulter le projet sur GitHub", fontSize = 11.sp)
+                    SingleLineText("Vérifier les mises à jour", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("Fermer")
+                SingleLineText("Fermer", fontWeight = FontWeight.Bold)
             }
         }
     )

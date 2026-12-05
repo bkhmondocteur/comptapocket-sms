@@ -3,15 +3,16 @@ package com.comptapocket.sms.presentation
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,18 +25,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.comptapocket.sms.R
 import com.comptapocket.sms.backup.BackupManager
 import com.comptapocket.sms.data.local.ClientCategory
 import com.comptapocket.sms.data.local.ClientEntity
 import com.comptapocket.sms.data.local.ClientReminderEntity
 import com.comptapocket.sms.data.local.ReminderType
-import com.comptapocket.sms.simulation.SimulationDateManager
 import com.comptapocket.sms.update.UpdateInfo
 import com.comptapocket.sms.update.UpdateManager
 import java.util.Calendar
@@ -65,8 +63,8 @@ fun HomeScreen(
     var showBatchDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var autoUpdateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var clientCardToDelete by remember { mutableStateOf<ClientWithActions?>(null) }
 
-    // Invite au choix du dossier de sauvegarde dès l'ouverture de la mise à jour
     var showBackupFolderDialog by remember {
         mutableStateOf(
             !BackupManager.isBackupFolderConfigured(context) && !BackupManager.hasPromptBeenShown(context)
@@ -78,14 +76,13 @@ fun HomeScreen(
     ) { uri ->
         if (uri != null) {
             val folderName = BackupManager.saveBackupFolderUri(context, uri)
-            Toast.makeText(context, "Dossier de sauvegarde sélectionné : $folderName", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Dossier sélectionné : $folderName", Toast.LENGTH_LONG).show()
             viewModel.triggerAutoBackup()
         } else {
             BackupManager.markPromptAsShown(context)
         }
     }
 
-    // Vérification automatique des mises à jour sur GitHub au démarrage
     LaunchedEffect(Unit) {
         try {
             val update = UpdateManager.checkUpdate()
@@ -93,17 +90,12 @@ fun HomeScreen(
                 autoUpdateInfo = update
             }
         } catch (_: Exception) {
-            // Silencieux si hors-ligne
         }
     }
 
-    // Dialog for individual quick date change
     var quickDateChangeTarget by remember { mutableStateOf<ClientReminderEntity?>(null) }
-
-    // Dialog for mass sending confirmation
     var showSendConfirmDialog by remember { mutableStateOf(false) }
 
-    // Déclenchement automatique pour l'ajout d'un rappel depuis la Base de données Clients
     LaunchedEffect(initialClientForReminder) {
         if (initialClientForReminder != null) {
             editingReminder = ClientReminderEntity(
@@ -125,7 +117,6 @@ fun HomeScreen(
         }
     }
 
-    // Statistics counts calculés sur la base de données et le cycle actif
     val allClientsList by viewModel.allClients.collectAsState()
     val entreprisesCount = allClientsList.count { it.category == ClientCategory.ENTREPRISE }
     val physiquesCount = allClientsList.count { it.category == ClientCategory.PERSONNE_PHYSIQUE }
@@ -133,78 +124,51 @@ fun HomeScreen(
     val sentCount = activeReminders.count { it.smsEnvoye }
 
     Scaffold(
+        containerColor = ComptaPalette.Background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.app_logo),
-                            contentDescription = "Logo ComptaPocket SMS",
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                        )
-                        Column {
-                            Text(
-                                text = "ComptaPocket SMS",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = cabinetName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                },
+            ExecutiveTopHeader(
+                title = "ComptaPocket SMS",
+                subtitle = cabinetName,
+                showLogo = true,
                 actions = {
-                    // Bouton modification collective de date
-                    IconButton(onClick = { showBatchDialog = true }) {
-                        Icon(Icons.Default.DateRange, contentDescription = "Dates groupées", tint = MaterialTheme.colorScheme.primary)
-                    }
-
-                    // Bouton Envoi Groupé des SMS en attente
-                    IconButton(onClick = {
-                        if (pendingCount > 0) {
-                            showSendConfirmDialog = true
-                        } else {
-                            Toast.makeText(context, "Aucun SMS en attente d'envoi.", Toast.LENGTH_SHORT).show()
+                    HeaderActionButton(
+                        icon = Icons.Default.Send,
+                        contentDescription = "Envoyer tout",
+                        badgeCount = pendingCount,
+                        enabledTint = pendingCount > 0,
+                        onClick = {
+                            if (pendingCount > 0) {
+                                showSendConfirmDialog = true
+                            } else {
+                                Toast.makeText(context, "Aucun SMS en attente.", Toast.LENGTH_SHORT).show()
+                            }
                         }
-                    }) {
-                        Icon(Icons.Default.Send, contentDescription = "Envoyer tout", tint = if (pendingCount > 0) MaterialTheme.colorScheme.primary else Color.Gray)
-                    }
-
-                    // Bouton À propos & Mises à jour
-                    IconButton(onClick = { showAboutDialog = true }) {
-                        Icon(Icons.Default.Info, contentDescription = "À propos", tint = MaterialTheme.colorScheme.primary)
-                    }
-
-                    // Paramètres
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Paramètres")
-                    }
+                    )
+                    HeaderActionButton(
+                        icon = Icons.Default.Info,
+                        contentDescription = "À propos",
+                        onClick = { showAboutDialog = true }
+                    )
+                    HeaderActionButton(
+                        icon = Icons.Default.Settings,
+                        contentDescription = "Paramètres",
+                        onClick = onNavigateToSettings
+                    )
                 }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            ExtendedFloatingActionButton(
                 onClick = {
                     editingReminder = null
                     showClientDialog = true
                 },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = Color.White
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Nouveau Client")
-            }
+                containerColor = ComptaPalette.NavyPrimary,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(16.dp),
+                icon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                text = { SingleLineText("Nouveau", fontWeight = FontWeight.Bold, fontSize = 13.5.sp) }
+            )
         }
     ) { paddingValues ->
         Column(
@@ -212,193 +176,145 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Dashboard des statistiques en résumé (Entreprises, Personnes physiques, En attente, Envoyés)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceAround
-                ) {
-                    StatBadge("🏢 Soc.", entreprisesCount.toString(), Color(0xFF1E88E5))
-                    StatBadge("👤 Phys.", physiquesCount.toString(), Color(0xFF8E24AA))
-                    StatBadge("⏳ Attente", pendingCount.toString(), Color(0xFFE65100))
-                    StatBadge("✅ Envoyé", sentCount.toString(), Color(0xFF2E7D32))
-                }
-            }
-
-            // Barre de recherche
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { viewModel.setSearchQuery(it) },
-                placeholder = { Text("Rechercher un client, téléphone ou matricule...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "Effacer")
+            // 1. Bandeau KPI exécutif interactif (1 ligne stricte par libellé)
+            ExecutiveKpiStrip(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                metrics = listOf(
+                    KpiMetric(
+                        label = "Sociétés",
+                        count = entreprisesCount,
+                        accentColor = ComptaPalette.EntrepriseFg,
+                        selected = categoryFilter == ClientCategory.ENTREPRISE,
+                        onClick = {
+                            viewModel.setCategoryFilter(
+                                if (categoryFilter == ClientCategory.ENTREPRISE) "ALL" else ClientCategory.ENTREPRISE
+                            )
                         }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                singleLine = true
+                    ),
+                    KpiMetric(
+                        label = "Physiques",
+                        count = physiquesCount,
+                        accentColor = ComptaPalette.PhysiqueFg,
+                        selected = categoryFilter == ClientCategory.PERSONNE_PHYSIQUE,
+                        onClick = {
+                            viewModel.setCategoryFilter(
+                                if (categoryFilter == ClientCategory.PERSONNE_PHYSIQUE) "ALL" else ClientCategory.PERSONNE_PHYSIQUE
+                            )
+                        }
+                    ),
+                    KpiMetric(
+                        label = "Attente",
+                        count = pendingCount,
+                        accentColor = ComptaPalette.PendingFg
+                    ),
+                    KpiMetric(
+                        label = "Envoyés",
+                        count = sentCount,
+                        accentColor = ComptaPalette.SentFg
+                    )
+                )
             )
 
-            // Menus déroulants de filtrage dynamique (Catégorie & Type de SMS)
-            var categoryDropdownExpanded by remember { mutableStateOf(false) }
-            var typeDropdownExpanded by remember { mutableStateOf(false) }
+            // 2. Barre de recherche compacte sur 1 ligne
+            CompactSearchField(
+                value = searchQuery,
+                onValueChange = { viewModel.setSearchQuery(it) },
+                placeholder = "Rechercher client, tél ou matricule...",
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 3. Filtres rapides épurés côte à côte
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Menu déroulant 1 : Catégorie
-                ExposedDropdownMenuBox(
-                    expanded = categoryDropdownExpanded,
-                    onExpandedChange = { categoryDropdownExpanded = !categoryDropdownExpanded },
+                CompactDropdownPill(
+                    prefix = "Cat.",
+                    selectedLabel = when (categoryFilter) {
+                        ClientCategory.ENTREPRISE -> "Sociétés"
+                        ClientCategory.PERSONNE_PHYSIQUE -> "Physiques"
+                        else -> "Toutes"
+                    },
+                    options = listOf(
+                        SegmentOption("ALL", "Toutes les catégories"),
+                        SegmentOption(ClientCategory.ENTREPRISE, "Sociétés / Entreprises"),
+                        SegmentOption(ClientCategory.PERSONNE_PHYSIQUE, "Personnes physiques")
+                    ),
+                    onSelect = { viewModel.setCategoryFilter(it) },
                     modifier = Modifier.weight(1f)
-                ) {
-                    OutlinedTextField(
-                        value = when (categoryFilter) {
-                            ClientCategory.PERSONNE_PHYSIQUE -> "👤 Physiques"
-                            ClientCategory.ENTREPRISE -> "🏢 Sociétés"
-                            else -> "👥 Toutes"
-                        },
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Catégorie") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                        singleLine = true
-                    )
-                    ExposedDropdownMenu(
-                        expanded = categoryDropdownExpanded,
-                        onDismissRequest = { categoryDropdownExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("👥 Toutes les catégories") },
-                            onClick = {
-                                viewModel.setCategoryFilter("ALL")
-                                categoryDropdownExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("🏢 Sociétés / Entreprises") },
-                            onClick = {
-                                viewModel.setCategoryFilter(ClientCategory.ENTREPRISE)
-                                categoryDropdownExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("👤 Personnes physiques") },
-                            onClick = {
-                                viewModel.setCategoryFilter(ClientCategory.PERSONNE_PHYSIQUE)
-                                categoryDropdownExpanded = false
-                            }
-                        )
-                    }
-                }
+                )
 
-                // Menu déroulant 2 : Type de déclaration / SMS (avec abréviations DM, AP, CNSS)
-                ExposedDropdownMenuBox(
-                    expanded = typeDropdownExpanded,
-                    onExpandedChange = { typeDropdownExpanded = !typeDropdownExpanded },
+                CompactDropdownPill(
+                    prefix = "Type",
+                    selectedLabel = when (typeFilter) {
+                        ReminderType.DECLARATION_MENSUELLE -> "DM"
+                        ReminderType.CNSS -> "CNSS"
+                        ReminderType.ACOMPTES_PROVISIONNELS -> "AP"
+                        ReminderType.AUTRE -> "Autre"
+                        else -> "Tous"
+                    },
+                    options = listOf(
+                        SegmentOption("ALL", "Toutes les échéances"),
+                        SegmentOption(ReminderType.DECLARATION_MENSUELLE, "DM • Déclaration mensuelle"),
+                        SegmentOption(ReminderType.CNSS, "CNSS • Cotisations sociales"),
+                        SegmentOption(ReminderType.ACOMPTES_PROVISIONNELS, "AP • Acompte provisionnel"),
+                        SegmentOption(ReminderType.AUTRE, "Autre échéance")
+                    ),
+                    onSelect = { viewModel.setTypeFilter(it) },
                     modifier = Modifier.weight(1f)
-                ) {
-                    OutlinedTextField(
-                        value = when (typeFilter) {
-                            ReminderType.DECLARATION_MENSUELLE -> "📄 DM"
-                            ReminderType.CNSS -> "🛡️ CNSS"
-                            ReminderType.ACOMPTES_PROVISIONNELS -> "💰 AP"
-                            ReminderType.AUTRE -> "📌 Autre"
-                            else -> "📑 Tous"
-                        },
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Type du SMS") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeDropdownExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                        singleLine = true
-                    )
-                    ExposedDropdownMenu(
-                        expanded = typeDropdownExpanded,
-                        onDismissRequest = { typeDropdownExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("📑 Tous les types") },
-                            onClick = {
-                                viewModel.setTypeFilter("ALL")
-                                typeDropdownExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("📄 DM - Déclaration mensuelle") },
-                            onClick = {
-                                viewModel.setTypeFilter(ReminderType.DECLARATION_MENSUELLE)
-                                typeDropdownExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("🛡️ Cotisations CNSS") },
-                            onClick = {
-                                viewModel.setTypeFilter(ReminderType.CNSS)
-                                typeDropdownExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("💰 AP - Acompte provisionnel") },
-                            onClick = {
-                                viewModel.setTypeFilter(ReminderType.ACOMPTES_PROVISIONNELS)
-                                typeDropdownExpanded = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("📌 Autre rappel / échéance") },
-                            onClick = {
-                                viewModel.setTypeFilter(ReminderType.AUTRE)
-                                typeDropdownExpanded = false
-                            }
-                        )
-                    }
-                }
+                )
             }
 
-            // Bouton action rapide pour modifier la date d'envoi collective
+            // 4. Compteur + Action Dates groupées sur 1 ligne garantie
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${clientCards.size} client(s) • ${reminders.size} déclaration(s)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                SingleLineText(
+                    text = "${clientCards.size} client(s) • ${reminders.size} échéance(s)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = ComptaPalette.TextSecondary,
+                    modifier = Modifier.weight(1f)
                 )
 
-                OutlinedButton(
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
                     onClick = { showBatchDialog = true },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    color = ComptaPalette.NavySoft,
+                    border = BorderStroke(1.dp, ComptaPalette.NavyPrimary.copy(alpha = 0.22f))
                 ) {
-                    Icon(Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Modifier date d'envoi collective", fontSize = 12.sp)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DateRange,
+                            contentDescription = null,
+                            tint = ComptaPalette.NavyPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        SingleLineText(
+                            text = "Dates groupées",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ComptaPalette.NavyPrimary
+                        )
+                    }
                 }
             }
 
-            // Liste des Cartes Clients (Chaque client a une seule carte regroupant toutes ses déclarations actives)
+            // 5. Liste des Cartes Clients
             if (clientCards.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -406,55 +322,81 @@ fun HomeScreen(
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Default.List,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            "Aucun client ou rappel trouvé",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            "Cliquez sur le bouton '+' pour enregistrer un client (Personne physique ou Entreprise) et programmer le rappel de ses déclarations.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = ComptaPalette.Surface,
+                        border = BorderStroke(1.dp, ComptaPalette.Border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(ComptaPalette.NavySoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.DateRange,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                    tint = ComptaPalette.NavyPrimary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            SingleLineText(
+                                text = "Aucune échéance affichée",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ComptaPalette.TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Appuyez sur « Nouveau » pour ajouter un client et planifier automatiquement ses rappels fiscaux.",
+                                fontSize = 13.sp,
+                                color = ComptaPalette.TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 80.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 92.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(clientCards, key = { it.clientKey }) { clientCard ->
                         ClientCard(
                             clientWithActions = clientCard,
+                            onCallClient = {
+                                if (clientCard.telephone.isNotBlank()) {
+                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${clientCard.telephone}"))
+                                    context.startActivity(intent)
+                                }
+                            },
                             onEditClient = {
-                                val firstReminder = clientCard.reminders.firstOrNull()
-                                editingReminder = firstReminder
+                                editingReminder = clientCard.reminders.firstOrNull()
                                 showClientDialog = true
                             },
                             onDeleteClient = {
-                                viewModel.deleteRemindersForClient(clientCard.clientName, clientCard.telephone, clientCard.category)
-                                Toast.makeText(context, "Client ${clientCard.clientName} supprimé", Toast.LENGTH_SHORT).show()
+                                clientCardToDelete = clientCard
                             },
                             onSendSingleSms = { reminder ->
                                 viewModel.sendRemindersNow(listOf(reminder)) {
-                                    Toast.makeText(context, "Envoi terminé pour ${reminder.clientName} (${ReminderType.getShortLabel(reminder.reminderType)})", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        "SMS envoyé à ${reminder.clientName} (${ReminderType.getShortLabel(reminder.reminderType)})",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             },
                             onResetStatus = { reminderId ->
                                 viewModel.resetSmsStatus(reminderId)
-                                Toast.makeText(context, "Statut réinitialisé en attente", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Statut remis en attente", Toast.LENGTH_SHORT).show()
                             },
                             onQuickDateChange = { reminder ->
                                 quickDateChangeTarget = reminder
@@ -464,6 +406,46 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    // Confirmation de suppression de carte client
+    clientCardToDelete?.let { targetCard ->
+        AlertDialog(
+            onDismissRequest = { clientCardToDelete = null },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ComptaPalette.Surface,
+            title = {
+                SingleLineText(
+                    text = "Supprimer ce client ?",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            },
+            text = {
+                Text(
+                    text = "Voulez-vous supprimer « ${targetCard.clientName.ifBlank { targetCard.telephone }} » et tous ses rappels programmés ?",
+                    fontSize = 14.sp,
+                    color = ComptaPalette.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteRemindersForClient(targetCard.clientName, targetCard.telephone, targetCard.category)
+                        Toast.makeText(context, "Client supprimé", Toast.LENGTH_SHORT).show()
+                        clientCardToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ComptaPalette.DangerFg)
+                ) {
+                    SingleLineText("Supprimer", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { clientCardToDelete = null }) {
+                    SingleLineText("Annuler")
+                }
+            }
+        )
     }
 
     // Dialogue d'ajout ou d'édition d'un client
@@ -506,7 +488,7 @@ fun HomeScreen(
                         texteSms = sms,
                         language = lang
                     )
-                    Toast.makeText(context, "Client enregistré et rappel programmé", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Client enregistré", Toast.LENGTH_SHORT).show()
                 }
                 showClientDialog = false
                 editingReminder = null
@@ -522,11 +504,11 @@ fun HomeScreen(
             onApplyExactDate = { targetCat, newDate, newTime ->
                 viewModel.batchUpdateSendDate(targetCat, newDate, newTime)
                 val label = if (targetCat == null) "tous les clients" else ClientCategory.getLabel(targetCat)
-                Toast.makeText(context, "Date d'envoi modifiée pour $label ($newDate à $newTime)", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Date modifiée pour $label ($newDate à $newTime)", Toast.LENGTH_LONG).show()
             },
             onApplyShiftDays = { targetCat, days ->
                 viewModel.batchShiftSendDays(targetCat, days)
-                Toast.makeText(context, "Dates d'envoi décalées de $days jour(s)", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Dates décalées de $days jour(s)", Toast.LENGTH_LONG).show()
             }
         )
     }
@@ -539,16 +521,46 @@ fun HomeScreen(
 
         AlertDialog(
             onDismissRequest = { quickDateChangeTarget = null },
-            title = { Text("Modifier la date d'envoi pour : ${target.clientName}") },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ComptaPalette.Surface,
+            title = {
+                Column {
+                    SingleLineText(
+                        text = "Date d'envoi du SMS",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = ComptaPalette.TextPrimary
+                    )
+                    SingleLineText(
+                        text = target.clientName.ifBlank { target.telephone },
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = ComptaPalette.NavyPrimary
+                    )
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Date limite légale : ${target.dueDate}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    Surface(
+                        color = ComptaPalette.NavySoft,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SingleLineText(
+                            text = "Échéance légale : ${target.dueDate}",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ComptaPalette.NavyPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
 
                     OutlinedTextField(
                         value = tempDate,
                         onValueChange = { tempDate = it },
-                        label = { Text("Date d'envoi du SMS") },
+                        label = { SingleLineText("Date d'envoi") },
                         readOnly = true,
+                        singleLine = true,
                         trailingIcon = {
                             IconButton(onClick = {
                                 DatePickerDialog(
@@ -561,7 +573,7 @@ fun HomeScreen(
                                     cal.get(Calendar.DAY_OF_MONTH)
                                 ).show()
                             }) {
-                                Icon(Icons.Default.DateRange, contentDescription = null)
+                                Icon(Icons.Default.DateRange, contentDescription = null, tint = ComptaPalette.NavyPrimary)
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -570,8 +582,9 @@ fun HomeScreen(
                     OutlinedTextField(
                         value = tempTime,
                         onValueChange = { tempTime = it },
-                        label = { Text("Heure d'envoi") },
+                        label = { SingleLineText("Heure d'envoi") },
                         readOnly = true,
+                        singleLine = true,
                         trailingIcon = {
                             IconButton(onClick = {
                                 TimePickerDialog(
@@ -582,7 +595,7 @@ fun HomeScreen(
                                     9, 0, true
                                 ).show()
                             }) {
-                                Icon(Icons.Default.Notifications, contentDescription = null)
+                                Icon(Icons.Default.Notifications, contentDescription = null, tint = ComptaPalette.NavyPrimary)
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -595,12 +608,12 @@ fun HomeScreen(
                     Toast.makeText(context, "Date d'envoi mise à jour", Toast.LENGTH_SHORT).show()
                     quickDateChangeTarget = null
                 }) {
-                    Text("Enregistrer")
+                    SingleLineText("Enregistrer", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { quickDateChangeTarget = null }) {
-                    Text("Annuler")
+                    SingleLineText("Annuler")
                 }
             }
         )
@@ -608,72 +621,83 @@ fun HomeScreen(
 
     // Confirmation d'envoi groupé
     if (showSendConfirmDialog) {
-        val pendingList = allReminders.filter { !it.smsEnvoye }
+        val pendingList = activeReminders.filter { !it.smsEnvoye }
         AlertDialog(
             onDismissRequest = { showSendConfirmDialog = false },
-            title = { Text("Confirmation d'envoi massif de SMS") },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ComptaPalette.Surface,
+            title = {
+                SingleLineText(
+                    text = "Envoi groupé de SMS",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            },
             text = {
-                Text("Voulez-vous envoyer immédiatement les SMS à tous les ${pendingList.size} clients en attente ?\n\nLes SMS seront transmis via la carte SIM du téléphone.")
+                Text(
+                    text = "Envoyer immédiatement les SMS aux ${pendingList.size} échéance(s) en attente via la carte SIM du téléphone ?",
+                    fontSize = 14.sp,
+                    color = ComptaPalette.TextSecondary
+                )
             },
             confirmButton = {
                 Button(onClick = {
                     showSendConfirmDialog = false
-                    Toast.makeText(context, "Démarrage de l'envoi de ${pendingList.size} SMS...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Envoi de ${pendingList.size} SMS...", Toast.LENGTH_SHORT).show()
                     viewModel.sendRemindersNow(pendingList) {
-                        Toast.makeText(context, "Tous les SMS en attente ont été envoyés avec succès !", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Tous les SMS ont été envoyés !", Toast.LENGTH_LONG).show()
                     }
                 }) {
-                    Text("Envoyer maintenant (${pendingList.size})")
+                    SingleLineText("Envoyer (${pendingList.size})", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSendConfirmDialog = false }) {
-                    Text("Annuler")
+                    SingleLineText("Annuler")
                 }
             }
         )
     }
 
-    // Dialogue de choix du dossier de sauvegarde dès l'ouverture de la mise à jour
+    // Dialogue de choix du dossier de sauvegarde
     if (showBackupFolderDialog) {
         AlertDialog(
             onDismissRequest = {
                 BackupManager.markPromptAsShown(context)
                 showBackupFolderDialog = false
             },
-            icon = {
-                Icon(
-                    Icons.Default.Notifications,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(36.dp)
-                )
-            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ComptaPalette.Surface,
             title = {
-                Text("📁 Dossier de Sauvegarde", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                SingleLineText(
+                    text = "Dossier de sauvegarde",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Bienvenue dans cette nouvelle mise à jour de ComptaPocket SMS !\n\nVeuillez choisir le dossier de votre choix pour y stocker vos sauvegardes automatiques.",
-                        fontSize = 14.sp
+                        text = "Sélectionnez un dossier sur votre téléphone pour enregistrer automatiquement vos sauvegardes clients.",
+                        fontSize = 13.5.sp,
+                        color = ComptaPalette.TextSecondary
                     )
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(8.dp),
+                        color = ComptaPalette.NavySoft,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "🔄 Sauvegarde glissante automatique :",
+                            SingleLineText(
+                                text = "Rotation automatique (5 fichiers)",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = ComptaPalette.NavyPrimary
                             )
                             Text(
-                                "L'application effectue une sauvegarde automatique après chaque ajout, modification ou suppression d'un client. Le dossier contiendra au maximum 5 sauvegardes, et la 6ème sauvegarde écrasera automatiquement la plus ancienne.",
+                                text = "Chaque ajout, modification ou suppression génère une sauvegarde. La 6ème sauvegarde remplace automatiquement la plus ancienne.",
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = ComptaPalette.TextSecondary
                             )
                         }
                     }
@@ -687,7 +711,7 @@ fun HomeScreen(
                         backupFolderLauncher.launch(null)
                     }
                 ) {
-                    Text("Choisir un dossier")
+                    SingleLineText("Choisir un dossier", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -697,50 +721,48 @@ fun HomeScreen(
                         showBackupFolderDialog = false
                     }
                 ) {
-                    Text("Plus tard")
+                    SingleLineText("Plus tard")
                 }
             }
         )
     }
 
-    // Dialogue À propos & Mises à jour
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
     }
 
-    // Alerte automatique si une nouvelle version est détectée sur GitHub
     if (autoUpdateInfo != null) {
         val update = autoUpdateInfo!!
         AlertDialog(
             onDismissRequest = { autoUpdateInfo = null },
-            icon = {
-                Icon(
-                    Icons.Default.Notifications,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp)
-                )
-            },
+            shape = RoundedCornerShape(20.dp),
+            containerColor = ComptaPalette.Surface,
             title = {
-                Text("Mise à jour disponible 🚀", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                SingleLineText(
+                    text = "Mise à jour v${update.latestVersion}",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
             },
             text = {
                 Column {
                     Text(
-                        "Une nouvelle version v${update.latestVersion} de ComptaPocket SMS est disponible au téléchargement.",
-                        fontSize = 14.sp
+                        text = "Une nouvelle version de ComptaPocket SMS est disponible.",
+                        fontSize = 13.5.sp,
+                        color = ComptaPalette.TextSecondary
                     )
                     if (update.changelog.isNotBlank()) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(8.dp),
+                            color = ComptaPalette.SurfaceSubtle,
+                            border = BorderStroke(1.dp, ComptaPalette.Border),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("Nouveautés :", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                SingleLineText("Nouveautés", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ComptaPalette.NavyPrimary)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(update.changelog, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(update.changelog, fontSize = 12.sp, color = ComptaPalette.TextSecondary)
                             }
                         }
                     }
@@ -753,12 +775,12 @@ fun HomeScreen(
                         autoUpdateInfo = null
                     }
                 ) {
-                    Text("Télécharger (APK)")
+                    SingleLineText("Télécharger", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { autoUpdateInfo = null }) {
-                    Text("Plus tard")
+                    SingleLineText("Plus tard")
                 }
             }
         )
@@ -766,16 +788,9 @@ fun HomeScreen(
 }
 
 @Composable
-fun StatBadge(label: String, count: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(count, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = color)
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
 fun ClientCard(
     clientWithActions: ClientWithActions,
+    onCallClient: () -> Unit,
     onEditClient: () -> Unit,
     onDeleteClient: () -> Unit,
     onSendSingleSms: (ClientReminderEntity) -> Unit,
@@ -783,107 +798,147 @@ fun ClientCard(
     onQuickDateChange: (ClientReminderEntity) -> Unit
 ) {
     val isEntreprise = clientWithActions.category == ClientCategory.ENTREPRISE
-    val categoryBg = if (isEntreprise) Color(0xFFE3F2FD) else Color(0xFFF3E5F5)
+    val catFg = if (isEntreprise) ComptaPalette.EntrepriseFg else ComptaPalette.PhysiqueFg
+    val catBg = if (isEntreprise) ComptaPalette.EntrepriseBg else ComptaPalette.PhysiqueBg
+    val catBorder = if (isEntreprise) ComptaPalette.EntrepriseBorder else ComptaPalette.PhysiqueBorder
+    val catShort = if (isEntreprise) "Société" else "Physique"
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(16.dp),
+        color = ComptaPalette.Surface,
+        border = BorderStroke(1.dp, ComptaPalette.Border),
+        shadowElevation = 1.5.dp
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            // 1. En-tête Client : [Symbole catégorie seul] + [Nom & Coordonnées] + [Actions Modifier/Supprimer]
+            // 1. En-tête Client aéré sur 1 ligne par information
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = catBg,
+                    border = BorderStroke(1.dp, catBorder),
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(categoryBg),
-                        contentAlignment = Alignment.Center
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isEntreprise) Icons.Default.AccountBox else Icons.Default.Person,
+                            contentDescription = null,
+                            tint = catFg,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    SingleLineText(
+                        text = clientWithActions.clientName.ifBlank {
+                            if (isEntreprise) "Société (${clientWithActions.telephone})" else "Client (${clientWithActions.telephone})"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = ComptaPalette.TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = if (isEntreprise) "🏢" else "👤",
-                            fontSize = 20.sp
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = clientWithActions.clientName,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Phone,
-                                contentDescription = null,
-                                modifier = Modifier.size(12.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = catBg
+                        ) {
+                            SingleLineText(
+                                text = catShort,
+                                color = catFg,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = clientWithActions.telephone,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (!clientWithActions.taxId.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "• MF: ${clientWithActions.taxId}",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
+                        SingleLineText(
+                            text = if (!clientWithActions.taxId.isNullOrBlank()) {
+                                "${clientWithActions.telephone} • MF ${clientWithActions.taxId}"
+                            } else {
+                                clientWithActions.telephone
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ComptaPalette.TextSecondary
+                        )
                     }
                 }
 
-                // Actions Client (Modifier / Supprimer)
-                Row {
-                    IconButton(onClick = onEditClient, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = "Modifier client",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    IconButton(onClick = onDeleteClient, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = "Supprimer",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp)
+                Spacer(modifier = Modifier.width(6.dp))
+
+                // Actions rapides compactes (Appeler / Modifier / Supprimer)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SmallTonalIconButton(
+                        icon = Icons.Default.Phone,
+                        tint = ComptaPalette.SentFg,
+                        bg = ComptaPalette.SentBg,
+                        contentDescription = "Appeler",
+                        onClick = onCallClient
+                    )
+                    SmallTonalIconButton(
+                        icon = Icons.Default.Edit,
+                        tint = ComptaPalette.NavyPrimary,
+                        bg = ComptaPalette.NavySoft,
+                        contentDescription = "Modifier",
+                        onClick = onEditClient
+                    )
+                    SmallTonalIconButton(
+                        icon = Icons.Default.Delete,
+                        tint = ComptaPalette.DangerFg,
+                        bg = ComptaPalette.DangerBg,
+                        contentDescription = "Supprimer",
+                        onClick = onDeleteClient
+                    )
+                }
+            }
+
+            if (clientWithActions.reminders.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    clientWithActions.reminders.forEach { reminder ->
+                        DeclarationActionRow(
+                            reminder = reminder,
+                            onSendNow = { onSendSingleSms(reminder) },
+                            onResetStatus = { onResetStatus(reminder.id) },
+                            onQuickDateChange = { onQuickDateChange(reminder) }
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(8.dp))
-            Divider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // 2. Déclarations et SMS d'échéances regroupés sur cette même carte
-            clientWithActions.reminders.forEach { reminder ->
-                DeclarationActionRow(
-                    reminder = reminder,
-                    onSendNow = { onSendSingleSms(reminder) },
-                    onResetStatus = { onResetStatus(reminder.id) },
-                    onQuickDateChange = { onQuickDateChange(reminder) }
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-            }
+@Composable
+fun SmallTonalIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    bg: Color,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(9.dp),
+        color = bg,
+        modifier = Modifier.size(30.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(15.dp)
+            )
         }
     }
 }
@@ -897,140 +952,182 @@ fun DeclarationActionRow(
 ) {
     var expandedSms by remember { mutableStateOf(false) }
 
-    val (typeBg, typeColor, typeLabel) = when (reminder.reminderType) {
-        ReminderType.DECLARATION_MENSUELLE -> Triple(Color(0xFFE3F2FD), Color(0xFF0D47A1), "📄 DM")
-        ReminderType.CNSS -> Triple(Color(0xFFE8F5E9), Color(0xFF1B5E20), "🛡️ CNSS")
-        ReminderType.ACOMPTES_PROVISIONNELS -> Triple(Color(0xFFFFF8E1), Color(0xFFB78103), "💰 AP")
-        else -> Triple(Color(0xFFF3E5F5), Color(0xFF4A148C), "📌 Autre")
+    val (typeBg, typeFg, typeCode) = when (reminder.reminderType) {
+        ReminderType.DECLARATION_MENSUELLE -> Triple(ComptaPalette.DmBg, ComptaPalette.DmFg, "DM")
+        ReminderType.CNSS -> Triple(ComptaPalette.CnssBg, ComptaPalette.CnssFg, "CNSS")
+        ReminderType.ACOMPTES_PROVISIONNELS -> Triple(ComptaPalette.ApBg, ComptaPalette.ApFg, "AP")
+        else -> Triple(ComptaPalette.OtherBg, ComptaPalette.OtherFg, "Autre")
     }
 
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        shape = RoundedCornerShape(8.dp),
+        color = ComptaPalette.SurfaceSubtle,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, ComptaPalette.Border),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            // Ligne 1 : Badge Type + Date d'échéance légale  |  Badge Statut (1 ligne garantie)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Symbole et Abréviation de la déclaration (📄 DM, 🛡️ CNSS, 💰 AP)
-                Surface(
-                    color = typeBg,
-                    shape = RoundedCornerShape(4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text(
-                        text = typeLabel,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = typeColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                // Dates d'échéance légale et d'envoi programmé
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Limite : ${reminder.dueDate}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Envoi : ${reminder.sendDate} à ${reminder.sendTime}",
+                    Surface(
+                        color = typeBg,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        SingleLineText(
+                            text = typeCode,
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold,
+                            color = typeFg,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
                         )
-                        IconButton(onClick = onQuickDateChange, modifier = Modifier.size(18.dp)) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = "Changer date",
-                                modifier = Modifier.size(12.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    SingleLineText(
+                        text = "Échéance : ${reminder.dueDate}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ComptaPalette.TextPrimary
+                    )
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-                // Statut Envoyé / En attente (compact, sans mot Mention)
+                // Pilule de statut cliquable (réinitialisation)
                 Surface(
-                    color = if (reminder.smsEnvoye) Color(0xFFE8F5E9) else Color(0xFFFFF3E0),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.clickable { onResetStatus() }
+                    onClick = onResetStatus,
+                    color = if (reminder.smsEnvoye) ComptaPalette.SentBg else ComptaPalette.PendingBg,
+                    border = BorderStroke(
+                        1.dp,
+                        if (reminder.smsEnvoye) ComptaPalette.SentBorder else ComptaPalette.PendingBorder
+                    ),
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = if (reminder.smsEnvoye) Icons.Default.CheckCircle else Icons.Default.Notifications,
                             contentDescription = null,
-                            tint = if (reminder.smsEnvoye) Color(0xFF2E7D32) else Color(0xFFE65100),
+                            tint = if (reminder.smsEnvoye) ComptaPalette.SentFg else ComptaPalette.PendingFg,
                             modifier = Modifier.size(12.dp)
                         )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
+                        Spacer(modifier = Modifier.width(4.dp))
+                        SingleLineText(
                             text = if (reminder.smsEnvoye) "Envoyé" else "En attente",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (reminder.smsEnvoye) Color(0xFF2E7D32) else Color(0xFFE65100)
-                        )
-                    }
-                }
-
-                // Bouton d'envoi immédiat du SMS si en attente
-                if (!reminder.smsEnvoye) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    IconButton(onClick = onSendNow, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            Icons.Default.Send,
-                            contentDescription = "Envoyer maintenant",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(15.dp)
+                            color = if (reminder.smsEnvoye) ComptaPalette.SentFg else ComptaPalette.PendingFg
                         )
                     }
                 }
             }
 
-            // Aperçu pliable du message SMS
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Ligne 2 : Bouton Date d'envoi modifiable  |  Aperçu SMS + Envoi direct (1 ligne garantie)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expandedSms = !expandedSms },
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = if (expandedSms) "Masquer le SMS" else "Voir le SMS...",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Icon(
-                    if (expandedSms) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(14.dp)
-                )
+                Surface(
+                    onClick = onQuickDateChange,
+                    shape = RoundedCornerShape(8.dp),
+                    color = ComptaPalette.NavySoft
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DateRange,
+                            contentDescription = "Modifier date d'envoi",
+                            tint = ComptaPalette.NavyPrimary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        SingleLineText(
+                            text = "Envoi : ${reminder.sendDate} • ${reminder.sendTime}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ComptaPalette.NavyPrimary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            tint = ComptaPalette.NavyPrimary.copy(alpha = 0.75f),
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { expandedSms = !expandedSms }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SingleLineText(
+                            text = "SMS",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ComptaPalette.TextSecondary
+                        )
+                        Icon(
+                            imageVector = if (expandedSms) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = ComptaPalette.TextSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+
+                    if (!reminder.smsEnvoye) {
+                        Surface(
+                            onClick = onSendNow,
+                            shape = RoundedCornerShape(8.dp),
+                            color = ComptaPalette.NavyPrimary,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Send,
+                                    contentDescription = "Envoyer maintenant",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (expandedSms) {
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(4.dp),
+                    color = ComptaPalette.Surface,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, ComptaPalette.Border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = reminder.texteSms,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(6.dp)
+                        fontSize = 12.sp,
+                        color = ComptaPalette.TextSecondary,
+                        modifier = Modifier.padding(8.dp)
                     )
                 }
             }

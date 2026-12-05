@@ -4,27 +4,26 @@ import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Done
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.comptapocket.sms.backup.BackupManager
-import com.comptapocket.sms.simulation.SimulationDateManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,10 +42,8 @@ fun SettingsScreen(
     var serverIp by remember { mutableStateOf(prefs.getString("server_ip", "") ?: "") }
     var showAboutDialog by remember { mutableStateOf(false) }
 
-    // Option automatisation de l'envoi
     var autoSendEnabled by remember { mutableStateOf(prefs.getBoolean("auto_send_enabled", true)) }
 
-    // Échéances fixes par catégorie
     var dueDayEntreprise by remember { mutableStateOf(prefs.getInt("due_day_entreprise", 28).toString()) }
     var dueDayPhysique by remember { mutableStateOf(prefs.getInt("due_day_physique", 15).toString()) }
     var cnssDueDay by remember { mutableStateOf(prefs.getInt("cnss_due_day", 15).toString()) }
@@ -76,9 +73,9 @@ fun SettingsScreen(
                     val json = viewModel?.exportDatabaseToJson() ?: "{}"
                     os.write(json.toByteArray(Charsets.UTF_8))
                 }
-                Toast.makeText(context, "Sauvegarde réussie dans le fichier sélectionné !", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Sauvegarde exportée avec succès", Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
-                Toast.makeText(context, "Erreur sauvegarde: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Erreur sauvegarde : ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -92,12 +89,12 @@ fun SettingsScreen(
                     stream.bufferedReader(Charsets.UTF_8).readText()
                 }
                 if (!json.isNullOrBlank()) {
-                    viewModel?.importDatabaseFromJson(json) { success, message ->
+                    viewModel?.importDatabaseFromJson(json) { _, message ->
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (e: Exception) {
-                Toast.makeText(context, "Erreur restauration: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Erreur restauration : ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -110,7 +107,7 @@ fun SettingsScreen(
         if (uri != null) {
             val newName = BackupManager.saveBackupFolderUri(context, uri)
             backupFolderName = newName
-            Toast.makeText(context, "Dossier de sauvegarde sélectionné : $newName", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Dossier sélectionné : $newName", Toast.LENGTH_LONG).show()
             viewModel?.triggerAutoBackup()
         }
     }
@@ -137,22 +134,29 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        containerColor = ComptaPalette.Background,
         topBar = {
-            TopAppBar(
-                title = { Text("Paramètres ComptaPocket", fontWeight = FontWeight.Bold) },
+            ExecutiveTopHeader(
+                title = "Paramètres",
+                subtitle = "Configuration du cabinet",
+                showLogo = false,
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Retour")
-                    }
+                    HeaderActionButton(
+                        icon = Icons.Default.ArrowBack,
+                        contentDescription = "Retour",
+                        onClick = onBack
+                    )
                 },
                 actions = {
-                    IconButton(onClick = {
-                        saveSettings()
-                        Toast.makeText(context, "Paramètres enregistrés avec succès", Toast.LENGTH_SHORT).show()
-                        onBack()
-                    }) {
-                        Icon(Icons.Default.Done, contentDescription = "Enregistrer")
-                    }
+                    HeaderActionButton(
+                        icon = Icons.Default.Done,
+                        contentDescription = "Enregistrer",
+                        onClick = {
+                            saveSettings()
+                            Toast.makeText(context, "Paramètres enregistrés", Toast.LENGTH_SHORT).show()
+                            onBack()
+                        }
+                    )
                 }
             )
         }
@@ -161,37 +165,40 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Section 1 : Automatisation de l'envoi des SMS
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
-                shape = RoundedCornerShape(12.dp),
+            // 1. Automatisation SMS
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ComptaPalette.Surface,
+                border = BorderStroke(1.dp, ComptaPalette.Border),
+                shadowElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Automatiser l'envoi des SMS",
+                        SingleLineText(
+                            text = "Envoi automatique des SMS",
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.primary
+                            color = ComptaPalette.NavyPrimary
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            "Envoie automatiquement les SMS aux dates et heures fixées ci-dessous sans intervention manuelle.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Expédie les rappels automatiquement aux dates et heures programmées.",
+                            fontSize = 12.sp,
+                            color = ComptaPalette.TextSecondary
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                     Switch(
                         checked = autoSendEnabled,
                         onCheckedChange = { autoSendEnabled = it }
@@ -199,321 +206,356 @@ fun SettingsScreen(
                 }
             }
 
-            // Section 2 : Configuration du bureau comptable
-            Text("Bureau de Comptabilité / Expert-Comptable", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            OutlinedTextField(
-                value = cabinetName,
-                onValueChange = { cabinetName = it },
-                label = { Text("Nom du Bureau / Raison sociale") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = cabinetPhone,
-                onValueChange = { cabinetPhone = it },
-                label = { Text("Numéro de contact du cabinet") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Divider()
-
-            // Section 3 : Échéances légales fixes par catégorie
-            Text("Échéances Fixes (Législation par Catégorie)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                "Ces dates sont fixes pour chaque catégorie. Dès l'enregistrement d'un client, ses rappels sont programmés automatiquement selon ces valeurs.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            // Déclaration Mensuelle
-            Text("1. Déclarations Mensuelles (TVA, Retenues...) :", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            // 2. Identité du cabinet
+            SettingsGroupCard(title = "Identité du cabinet", icon = Icons.Default.AccountBox) {
                 OutlinedTextField(
-                    value = dueDayEntreprise,
-                    onValueChange = { dueDayEntreprise = it.filter { c -> c.isDigit() } },
-                    label = { Text("🏢 Entreprises (Jour)") },
-                    supportingText = { Text("ex: 28 du mois") },
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                    value = cabinetName,
+                    onValueChange = { cabinetName = it },
+                    label = { SingleLineText("Nom du cabinet") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-
                 OutlinedTextField(
-                    value = dueDayPhysique,
-                    onValueChange = { dueDayPhysique = it.filter { c -> c.isDigit() } },
-                    label = { Text("👤 Pers. Physiques (Jour)") },
-                    supportingText = { Text("ex: 15 du mois") },
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                    value = cabinetPhone,
+                    onValueChange = { cabinetPhone = it },
+                    label = { SingleLineText("Téléphone du cabinet") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // CNSS
-            Text("2. Cotisations CNSS (Trimestrielles) :", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            OutlinedTextField(
-                value = cnssDueDay,
-                onValueChange = { cnssDueDay = it.filter { c -> c.isDigit() } },
-                label = { Text("🛡️ Échéance CNSS (Jour du mois suivant le trimestre)") },
-                supportingText = { Text("ex: 15 (15 Janv, 15 Avril, 15 Juil, 15 Oct)") },
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-            )
+            // 3. Calendrier fiscal par catégorie
+            SettingsGroupCard(title = "Calendrier fiscal par catégorie", icon = Icons.Default.DateRange) {
+                SingleLineText(
+                    text = "Déclarations mensuelles (DM)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = ComptaPalette.TextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = dueDayEntreprise,
+                        onValueChange = { dueDayEntreprise = it.filter { c -> c.isDigit() } },
+                        label = { SingleLineText("Sociétés (jour)") },
+                        supportingText = { SingleLineText("Par défaut : 28") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = dueDayPhysique,
+                        onValueChange = { dueDayPhysique = it.filter { c -> c.isDigit() } },
+                        label = { SingleLineText("Physiques (jour)") },
+                        supportingText = { SingleLineText("Par défaut : 15") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
 
-            // Acomptes provisionnels
-            Text("3. Acomptes Provisionnels (Juin, Septembre, Décembre) :", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+                SingleLineText(
+                    text = "Cotisations sociales (CNSS)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = ComptaPalette.TextSecondary
+                )
                 OutlinedTextField(
-                    value = acomptesDayEntreprise,
-                    onValueChange = { acomptesDayEntreprise = it.filter { c -> c.isDigit() } },
-                    label = { Text("🏢 Entreprises (Jour)") },
-                    supportingText = { Text("ex: 28") },
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                    value = cnssDueDay,
+                    onValueChange = { cnssDueDay = it.filter { c -> c.isDigit() } },
+                    label = { SingleLineText("Jour d'échéance CNSS") },
+                    supportingText = { SingleLineText("Ex: 15 (Janv, Avr, Juil, Oct)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
 
-                OutlinedTextField(
-                    value = acomptesDayPhysique,
-                    onValueChange = { acomptesDayPhysique = it.filter { c -> c.isDigit() } },
-                    label = { Text("👤 Pers. Physiques (Jour)") },
-                    supportingText = { Text("ex: 25") },
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                SingleLineText(
+                    text = "Acomptes provisionnels (AP)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = ComptaPalette.TextSecondary
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = acomptesDayEntreprise,
+                        onValueChange = { acomptesDayEntreprise = it.filter { c -> c.isDigit() } },
+                        label = { SingleLineText("Sociétés (jour)") },
+                        supportingText = { SingleLineText("Par défaut : 28") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = acomptesDayPhysique,
+                        onValueChange = { acomptesDayPhysique = it.filter { c -> c.isDigit() } },
+                        label = { SingleLineText("Physiques (jour)") },
+                        supportingText = { SingleLineText("Par défaut : 25") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+
+                SingleLineText(
+                    text = "Délai et heure d'envoi par défaut",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp,
+                    color = ComptaPalette.TextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = defaultDaysBefore,
+                        onValueChange = { defaultDaysBefore = it.filter { c -> c.isDigit() } },
+                        label = { SingleLineText("Jours avant") },
+                        supportingText = { SingleLineText("Ex: 3 jours") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = defaultSendTime,
+                        onValueChange = { defaultSendTime = it },
+                        label = { SingleLineText("Heure d'envoi") },
+                        supportingText = { SingleLineText("Ex: 09:00") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (viewModel != null) {
+                    OutlinedButton(
+                        onClick = {
+                            saveSettings()
+                            viewModel.realignAllClientsWithFixedSettings()
+                            Toast.makeText(context, "Échéances réalignées avec succès", Toast.LENGTH_LONG).show()
+                        },
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        SingleLineText("Réaligner tous les clients", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
             }
 
-            // Programmation de l'envoi automatique
-            Text("4. Programmation des Envois SMS :", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = defaultDaysBefore,
-                    onValueChange = { defaultDaysBefore = it.filter { c -> c.isDigit() } },
-                    label = { Text("Délai d'envoi avant échéance") },
-                    supportingText = { Text("ex: 3 jours avant") },
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                )
+            // 4. Sauvegarde & Restauration
+            SettingsGroupCard(title = "Sauvegarde & restauration", icon = Icons.Default.Share) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                            createDocumentLauncher.launch("comptapocket_backup_$timeStamp.json")
+                        },
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        SingleLineText("Exporter", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
 
-                OutlinedTextField(
-                    value = defaultSendTime,
-                    onValueChange = { defaultSendTime = it },
-                    label = { Text("Heure d'envoi") },
-                    supportingText = { Text("ex: 09:00") },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+                    OutlinedButton(
+                        onClick = { openDocumentLauncher.launch(arrayOf("application/json", "*/*")) },
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        SingleLineText("Importer", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
 
-            // Bouton de réalignement automatique pour tous les clients existants
-            if (viewModel != null) {
-                OutlinedButton(
-                    onClick = {
-                        saveSettings()
-                        viewModel.realignAllClientsWithFixedSettings()
-                        Toast.makeText(context, "Tous les rappels clients ont été réalignés sur les dates des réglages !", Toast.LENGTH_LONG).show()
-                    },
+                Surface(
+                    color = ComptaPalette.SurfaceSubtle,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, ComptaPalette.Border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("🔄 Réaligner tous les clients sur ces dates")
-                }
-            }
-
-            Divider()
-
-            // Section Sauvegarde & Restauration de la Base de Données Clients
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "💾 Sauvegarde & Restauration de la Base",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Exportez tous vos clients et leurs échéances dans un fichier de sauvegarde JSON sécurisé, ou restaurez une sauvegarde précédente.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Button(
-                            onClick = {
-                                val timeStamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                                createDocumentLauncher.launch("comptapocket_backup_$timeStamp.json")
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sauvegarder", fontSize = 13.sp)
-                        }
-
+                        SingleLineText(
+                            text = "Dossier de sauvegarde automatique",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = ComptaPalette.TextPrimary
+                        )
+                        SingleLineText(
+                            text = backupFolderName,
+                            fontSize = 12.sp,
+                            color = ComptaPalette.NavyPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         OutlinedButton(
-                            onClick = {
-                                openDocumentLauncher.launch(arrayOf("application/json", "*/*"))
-                            },
-                            modifier = Modifier.weight(1f)
+                            onClick = { selectBackupFolderLauncher.launch(null) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Restaurer", fontSize = 13.sp)
+                            SingleLineText("Choisir le dossier", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // Configuration du dossier de sauvegarde automatique glissante (5 fichiers)
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("📁 Dossier des sauvegardes automatiques :", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            Text(backupFolderName, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.height(2.dp))
-                            OutlinedButton(
-                                onClick = { selectBackupFolderLauncher.launch(null) },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Changer de dossier de sauvegarde", fontSize = 12.sp)
-                            }
-                            Text(
-                                "ℹ️ Sauvegarde automatique après chaque ajout, modification ou suppression d'un client. 5 sauvegardes sont conservées en continu (la 6ème écrase automatiquement la plus ancienne).",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "5 sauvegardes automatiques sont conservées en continu (la 6ème écrase la plus ancienne).",
+                            fontSize = 11.5.sp,
+                            color = ComptaPalette.TextMuted
+                        )
                     }
                 }
             }
 
-            Divider()
+            // 5. Modèles SMS
+            SettingsGroupCard(title = "Modèles de SMS", icon = Icons.Default.Email) {
+                SingleLineText(
+                    text = "Balises : [Nom], [Cabinet], [Date_Echeance]",
+                    fontSize = 11.5.sp,
+                    color = ComptaPalette.TextMuted
+                )
 
-            // À propos & Version de l'application
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("À propos & Mises à jour", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        "Consulter la version actuelle, les nouveautés et vérifier/télécharger les mises à jour hébergées sur GitHub.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = { showAboutDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Ouvrir À propos & Mises à jour", fontSize = 13.sp)
-                    }
-                }
+                OutlinedTextField(
+                    value = templateMensuelle,
+                    onValueChange = { templateMensuelle = it },
+                    label = { SingleLineText("Modèle DM (Mensuelle)") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                )
+
+                OutlinedTextField(
+                    value = templateCnss,
+                    onValueChange = { templateCnss = it },
+                    label = { SingleLineText("Modèle CNSS") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                )
+
+                OutlinedTextField(
+                    value = templateAcomptes,
+                    onValueChange = { templateAcomptes = it },
+                    label = { SingleLineText("Modèle AP (Acomptes)") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                )
             }
 
-            Divider()
+            // 6. Email & Réseau
+            SettingsGroupCard(title = "Email & synchronisation", icon = Icons.Default.Settings) {
+                OutlinedTextField(
+                    value = smtpEmail,
+                    onValueChange = { smtpEmail = it },
+                    label = { SingleLineText("Email Gmail expéditeur") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            // Modèles SMS personnalisables
-            Text("Modèles des SMS (Templates)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                "Balises reconnues : [Nom], [Cabinet], [Date_Echeance], [Categorie], [Type]",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                OutlinedTextField(
+                    value = smtpPassword,
+                    onValueChange = { smtpPassword = it },
+                    label = { SingleLineText("Mot de passe application") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            OutlinedTextField(
-                value = templateMensuelle,
-                onValueChange = { templateMensuelle = it },
-                label = { Text("Modèle Déclaration mensuelle") },
-                modifier = Modifier.fillMaxWidth().height(120.dp)
-            )
+                OutlinedTextField(
+                    value = serverIp,
+                    onValueChange = { serverIp = it },
+                    label = { SingleLineText("Serveur local (IP:Port)") },
+                    placeholder = { SingleLineText("Ex: 192.168.1.15:3000") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-            OutlinedTextField(
-                value = templateCnss,
-                onValueChange = { templateCnss = it },
-                label = { Text("Modèle Cotisations CNSS") },
-                modifier = Modifier.fillMaxWidth().height(120.dp)
-            )
-
-            OutlinedTextField(
-                value = templateAcomptes,
-                onValueChange = { templateAcomptes = it },
-                label = { Text("Modèle Acomptes provisionnels") },
-                modifier = Modifier.fillMaxWidth().height(120.dp)
-            )
-
-            Divider()
-
-            // Configuration Email SMTP
-            Text("Configuration Email (Gmail SMTP)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            OutlinedTextField(
-                value = smtpEmail,
-                onValueChange = { smtpEmail = it },
-                label = { Text("Adresse Gmail expéditeur") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = smtpPassword,
-                onValueChange = { smtpPassword = it },
-                label = { Text("Mot de passe d'application Google (16 lettres)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Divider()
-
-            // Synchronisation Réseau
-            Text("Synchronisation Réseau Local (Optionnel)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            OutlinedTextField(
-                value = serverIp,
-                onValueChange = { serverIp = it },
-                label = { Text("Adresse IP du PC (Serveur ComptaPocket)") },
-                placeholder = { Text("ex: 192.168.1.15:3000") },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
+            // 7. À propos
+            SettingsGroupCard(title = "Application & mises à jour", icon = Icons.Default.Info) {
+                OutlinedButton(
+                    onClick = { showAboutDialog = true },
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    SingleLineText("À propos & mises à jour", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
 
             Button(
                 onClick = {
                     saveSettings()
-                    Toast.makeText(context, "Paramètres enregistrés avec succès", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Paramètres enregistrés", Toast.LENGTH_SHORT).show()
                     onBack()
                 },
-                modifier = Modifier.fillMaxWidth().height(50.dp)
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ComptaPalette.NavyPrimary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
             ) {
-                Text("Enregistrer les Paramètres")
+                SingleLineText(
+                    text = "Enregistrer les paramètres",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
     if (showAboutDialog) {
         AboutDialog(onDismiss = { showAboutDialog = false })
+    }
+}
+
+@Composable
+private fun SettingsGroupCard(
+    title: String,
+    icon: ImageVector,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ComptaPalette.Surface,
+        border = BorderStroke(1.dp, ComptaPalette.Border),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = ComptaPalette.NavyPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                SingleLineText(
+                    text = title,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = ComptaPalette.TextPrimary
+                )
+            }
+            content()
+        }
     }
 }

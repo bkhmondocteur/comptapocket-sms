@@ -2,22 +2,25 @@ package com.comptapocket.sms.presentation
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBox
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.comptapocket.sms.data.local.ClientCategory
 import com.comptapocket.sms.data.local.ClientReminderEntity
 import java.text.SimpleDateFormat
@@ -34,10 +37,7 @@ fun BatchDateDialog(
 ) {
     val context = LocalContext.current
 
-    // Périmètre : "ALL", "ENTREPRISE", "PERSONNE_PHYSIQUE"
     var selectedScope by remember { mutableStateOf("ALL") }
-
-    // Mode : "EXACT_DATE" ou "SHIFT_DAYS"
     var selectedMode by remember { mutableStateOf("EXACT_DATE") }
 
     val cal = Calendar.getInstance()
@@ -48,7 +48,6 @@ fun BatchDateDialog(
     var exactTime by remember { mutableStateOf("09:00") }
     var shiftDays by remember { mutableStateOf("1") }
 
-    // Calcul du nombre de fiches ciblées
     val targetCount = remember(selectedScope, allReminders) {
         val pending = allReminders.filter { !it.smsEnvoye }
         when (selectedScope) {
@@ -60,10 +59,25 @@ fun BatchDateDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = ComptaPalette.Surface,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.DateRange, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Modification collective des dates d'envoi", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.DateRange,
+                    contentDescription = null,
+                    tint = ComptaPalette.NavyPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+                SingleLineText(
+                    text = "Dates d'envoi groupées",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = ComptaPalette.TextPrimary
+                )
             }
         },
         text = {
@@ -71,101 +85,61 @@ fun BatchDateDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Section 1 : Périmètre cible
-                Text(
-                    "1. Choisir la catégorie cible :",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Option Tous
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        RadioButton(
-                            selected = selectedScope == "ALL",
-                            onClick = { selectedScope = "ALL" }
-                        )
-                        Icon(Icons.Default.List, contentDescription = null, modifier = Modifier.size(18.dp).padding(end = 4.dp))
-                        Text("Tous les clients à la fois", fontWeight = FontWeight.SemiBold)
-                    }
-
-                    // Option Entreprises
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        RadioButton(
-                            selected = selectedScope == ClientCategory.ENTREPRISE,
-                            onClick = { selectedScope = ClientCategory.ENTREPRISE }
-                        )
-                        Icon(Icons.Default.AccountBox, contentDescription = null, modifier = Modifier.size(18.dp).padding(end = 4.dp))
-                        Text("Entreprises uniquement (Sociétés)")
-                    }
-
-                    // Option Personnes physiques
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        RadioButton(
-                            selected = selectedScope == ClientCategory.PERSONNE_PHYSIQUE,
-                            onClick = { selectedScope = ClientCategory.PERSONNE_PHYSIQUE }
-                        )
-                        Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(18.dp).padding(end = 4.dp))
-                        Text("Personnes physiques uniquement")
-                    }
+                // 1. Catégorie cible
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SingleLineText(
+                        text = "1. Catégorie cible",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ComptaPalette.TextSecondary
+                    )
+                    SegmentedFilterBar(
+                        options = listOf(
+                            SegmentOption("ALL", "Tous"),
+                            SegmentOption(ClientCategory.ENTREPRISE, "Sociétés"),
+                            SegmentOption(ClientCategory.PERSONNE_PHYSIQUE, "Physiques")
+                        ),
+                        selectedValue = selectedScope,
+                        onSelect = { selectedScope = it }
+                    )
                 }
 
-                // Badge du nombre de clients concernés
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                // Compteur d'échéances ciblées
+                Surface(
+                    color = ComptaPalette.NavySoft,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "🎯 Clients concernés en attente : $targetCount",
-                        modifier = Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodyMedium,
+                    SingleLineText(
+                        text = "Échéances en attente ciblées : $targetCount",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = ComptaPalette.NavyPrimary
                     )
                 }
 
-                Divider()
-
-                // Section 2 : Type de modification
-                Text(
-                    "2. Méthode d'ajustement de la date :",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedMode == "EXACT_DATE",
-                        onClick = { selectedMode = "EXACT_DATE" },
-                        label = { Text("Nouvelle date fixe") },
-                        modifier = Modifier.weight(1f)
+                // 2. Mode d'ajustement
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SingleLineText(
+                        text = "2. Mode d'ajustement",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ComptaPalette.TextSecondary
                     )
-
-                    FilterChip(
-                        selected = selectedMode == "SHIFT_DAYS",
-                        onClick = { selectedMode = "SHIFT_DAYS" },
-                        label = { Text("Décaler de N jours") },
-                        modifier = Modifier.weight(1f)
+                    SegmentedFilterBar(
+                        options = listOf(
+                            SegmentOption("EXACT_DATE", "Date fixe"),
+                            SegmentOption("SHIFT_DAYS", "Décaler (jours)")
+                        ),
+                        selectedValue = selectedMode,
+                        onSelect = { selectedMode = it }
                     )
                 }
 
                 if (selectedMode == "EXACT_DATE") {
-                    Text("Définir la nouvelle date et heure d'envoi pour toute la sélection :", style = MaterialTheme.typography.bodySmall)
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -173,8 +147,9 @@ fun BatchDateDialog(
                         OutlinedTextField(
                             value = exactDate,
                             onValueChange = { exactDate = it },
-                            label = { Text("Date d'envoi") },
-                            modifier = Modifier.weight(1.2f),
+                            label = { SingleLineText("Date d'envoi") },
+                            modifier = Modifier.weight(1.25f),
+                            singleLine = true,
                             readOnly = true,
                             trailingIcon = {
                                 IconButton(onClick = {
@@ -197,8 +172,9 @@ fun BatchDateDialog(
                         OutlinedTextField(
                             value = exactTime,
                             onValueChange = { exactTime = it },
-                            label = { Text("Heure") },
-                            modifier = Modifier.weight(0.8f),
+                            label = { SingleLineText("Heure") },
+                            modifier = Modifier.weight(0.85f),
+                            singleLine = true,
                             readOnly = true,
                             trailingIcon = {
                                 IconButton(onClick = {
@@ -216,33 +192,42 @@ fun BatchDateDialog(
                         )
                     }
                 } else {
-                    Text("Reporter ou avancer la date d'envoi actuelle :", style = MaterialTheme.typography.bodySmall)
-
-                    Row(
+                    OutlinedTextField(
+                        value = shiftDays,
+                        onValueChange = { str -> shiftDays = str.filter { it.isDigit() || it == '-' } },
+                        label = { SingleLineText("Décalage en jours") },
+                        placeholder = { SingleLineText("Ex: 2 ou -1") },
+                        singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = shiftDays,
-                            onValueChange = { str -> shiftDays = str.filter { it.isDigit() || it == '-' } },
-                            label = { Text("Nombre de jours") },
-                            placeholder = { Text("ex: 2 pour +2j, -1 pour -1j") },
-                            modifier = Modifier.weight(1f),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                        )
-
-                        Text("jours", fontWeight = FontWeight.Bold)
-                    }
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AssistChip(onClick = { shiftDays = "1" }, label = { Text("+1 jour") })
-                        AssistChip(onClick = { shiftDays = "2" }, label = { Text("+2 jours") })
-                        AssistChip(onClick = { shiftDays = "3" }, label = { Text("+3 jours") })
-                        AssistChip(onClick = { shiftDays = "-1" }, label = { Text("-1 jour") })
+                        listOf("1" to "+1 j", "2" to "+2 j", "3" to "+3 j", "-1" to "-1 j").forEach { (valStr, label) ->
+                            val active = shiftDays == valStr
+                            Surface(
+                                onClick = { shiftDays = valStr },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (active) ComptaPalette.NavyPrimary else ComptaPalette.SurfaceSubtle,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (active) ComptaPalette.NavyPrimary else ComptaPalette.Border
+                                )
+                            ) {
+                                SingleLineText(
+                                    text = label,
+                                    color = if (active) androidx.compose.ui.graphics.Color.White else ComptaPalette.TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -261,12 +246,12 @@ fun BatchDateDialog(
                 },
                 enabled = targetCount > 0
             ) {
-                Text("Appliquer ($targetCount)")
+                SingleLineText("Appliquer ($targetCount)", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler")
+                SingleLineText("Annuler")
             }
         }
     )
