@@ -118,8 +118,22 @@ interface ClientReminderDao {
     @Query("UPDATE ClientReminders SET smsEnvoye = 0, sentTimestamp = NULL WHERE id = :id")
     suspend fun resetSmsStatus(id: Int)
 
-    @Query("SELECT * FROM ClientReminders WHERE clientName = :clientName AND telephone = :telephone AND reminderType = :type AND smsEnvoye = 0 LIMIT 1")
-    suspend fun getPendingReminderForClientAndType(clientName: String, telephone: String, type: String): ClientReminderEntity?
+    @Query("SELECT * FROM ClientReminders WHERE ((:clientName != '' AND TRIM(LOWER(clientName)) = TRIM(LOWER(:clientName))) OR (:clientName = '' AND telephone = :telephone)) AND category = :category AND reminderType = :type AND smsEnvoye = 0 LIMIT 1")
+    suspend fun getPendingReminderForClientAndType(
+        clientName: String,
+        telephone: String,
+        category: String,
+        type: String
+    ): ClientReminderEntity?
+
+    @Query("SELECT * FROM ClientReminders WHERE ((:clientName != '' AND TRIM(LOWER(clientName)) = TRIM(LOWER(:clientName))) OR (:clientName = '' AND telephone = :telephone)) AND category = :category AND reminderType = :type AND dueDate = :dueDate LIMIT 1")
+    suspend fun getReminderByIdentityTypeAndDueDate(
+        clientName: String,
+        telephone: String,
+        category: String,
+        type: String,
+        dueDate: String
+    ): ClientReminderEntity?
 
     @Query("DELETE FROM ClientReminders WHERE id = :id")
     suspend fun deleteReminder(id: Int)

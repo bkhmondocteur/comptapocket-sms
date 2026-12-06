@@ -43,6 +43,7 @@ fun SettingsScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
 
     var autoSendEnabled by remember { mutableStateOf(prefs.getBoolean("auto_send_enabled", true)) }
+    var cloudSyncEnabled by remember { mutableStateOf(prefs.getBoolean("cloud_sync_enabled", false)) }
 
     var dueDayEntreprise by remember { mutableStateOf(prefs.getInt("due_day_entreprise", 28).toString()) }
     var dueDayPhysique by remember { mutableStateOf(prefs.getInt("due_day_physique", 15).toString()) }
@@ -118,6 +119,7 @@ fun SettingsScreen(
             .putString("cabinet_phone", cabinetPhone.trim())
             .putString("server_ip", serverIp.trim())
             .putBoolean("auto_send_enabled", autoSendEnabled)
+            .putBoolean("cloud_sync_enabled", cloudSyncEnabled)
             .putInt("due_day_entreprise", dueDayEntreprise.toIntOrNull() ?: 28)
             .putInt("due_day_physique", dueDayPhysique.toIntOrNull() ?: 15)
             .putInt("cnss_due_day", cnssDueDay.toIntOrNull() ?: 15)
@@ -455,6 +457,31 @@ fun SettingsScreen(
 
             // 6. Email & Réseau
             SettingsGroupCard(title = "Email & synchronisation", icon = Icons.Default.Settings) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        SingleLineText(
+                            text = "Relais Cloud FCM (secours)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = ComptaPalette.TextPrimary
+                        )
+                        Text(
+                            text = "Désactivé par défaut pour 0 écriture Firebase (le mode local autonome suffit).",
+                            fontSize = 11.5.sp,
+                            color = ComptaPalette.TextMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Switch(
+                        checked = cloudSyncEnabled,
+                        onCheckedChange = { cloudSyncEnabled = it }
+                    )
+                }
+
                 OutlinedTextField(
                     value = smtpEmail,
                     onValueChange = { smtpEmail = it },

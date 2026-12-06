@@ -174,7 +174,7 @@ class SmsSender(private val context: Context) {
 
                                 // Mise à jour Cloud si applicable
                                 if (!reminder.firebaseKey.isNullOrBlank()) {
-                                    FirebaseSyncManager.markSmsSentInCloud(reminder.firebaseKey)
+                                    FirebaseSyncManager.markSmsSentInCloud(context, reminder.firebaseKey)
                                 }
 
                                 delay(2500L) // Délai anti-congestion pour l'opérateur

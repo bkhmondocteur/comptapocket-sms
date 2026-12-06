@@ -1,8 +1,8 @@
 {
-  "versionCode": 11,
-  "versionName": "1.1.0",
-  "releaseDate": "2026-12-05",
-  "changelog": "- ✨ Nouvelle interface Exécutive Bleu Marine Royal & Or ultra-épurée\n- 📏 Ergonomie stricte sur 1 ligne : aucun mot, bouton, filtre ou libellé coupé sur 2 lignes\n- 🎛️ Sélecteurs segmentés rapides (Sociétés / Physiques) et barre de recherche compacte\n- 📇 Cartes clients redesignées avec accès direct (Appel, Modification rapide de date d'envoi, Aperçu SMS)",
-  "downloadUrl": "https://github.com/bkhmondocteur/comptapocket-sms/releases/download/v1.1.0/ComptaPocket-SMS.apk",
+  "versionCode": 12,
+  "versionName": "1.1.1",
+  "releaseDate": "2026-12-06",
+  "changelog": "- 🛡️ Moteur d'envoi blindé (niveau DocPocket SMS RDV) : relance automatique onTaskRemoved, WorkManager de secours 15 min, boucles découplées 10s et WakeLock matériel immédiat\n- 🔒 Verrou atomique SQLite intégral (Alarme, Service, Worker, FCM) garantissant zéro double envoi\n- 🏢 Isolation hermétique multi-cabinets (cabinetId) et écoute de licence distante\n- 📉 Zéro gaspillage de quota Firebase : 0 écriture/lecture Firestore en mode local par défaut, bridage 24h du profil et nettoyage automatique",
+  "downloadUrl": "https://github.com/bkhmondocteur/comptapocket-sms/releases/download/v1.1.1/ComptaPocket-SMS.apk",
   "releaseUrl": "https://github.com/bkhmondocteur/comptapocket-sms/releases/latest"
 }

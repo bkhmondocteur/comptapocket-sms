@@ -791,19 +791,26 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
                 // Règle : Si le client est ajouté après la date d'échéance de 1 jour ou plus,
                 // ce n'est pas la peine d'envoyer un SMS !
                 if (!isExpired && schedule.shouldSendImmediately && (reminderType == ReminderType.PACK_COMPLET || sendDate.isBlank())) {
-                    smsSender.sendReminders(listOf(savedEntity)) { sentId ->
-                        launch {
-                            val markTime = if (SimulationDateManager.isSimulationActive()) {
-                                SimulationDateManager.getTodayCalendar().timeInMillis
-                            } else {
-                                System.currentTimeMillis()
+                    val claimed = dao.claimReminderForSending(newId)
+                    if (claimed > 0) {
+                        smsSender.sendReminders(listOf(savedEntity)) { sentId ->
+                            launch {
+                                val markTime = if (SimulationDateManager.isSimulationActive()) {
+                                    SimulationDateManager.getTodayCalendar().timeInMillis
+                                } else {
+                                    System.currentTimeMillis()
+                                }
+                                dao.markSmsAsSent(sentId, markTime)
+                                SyncService.scheduleNextPeriodicReminder(getApplication(), savedEntity)
                             }
-                            dao.markSmsAsSent(sentId, markTime)
-                            SyncService.scheduleNextPeriodicReminder(getApplication(), savedEntity)
                         }
                     }
                 } else if (!isExpired) {
                     SyncService.scheduleExactAlarm(getApplication(), newId, itemSendDate, itemSendTime)
+                    val cloudKey = FirebaseSyncManager.syncReminderToCloud(getApplication(), savedEntity)
+                    if (!cloudKey.isNullOrBlank() && cloudKey != savedEntity.firebaseKey) {
+                        dao.updateReminder(savedEntity.copy(firebaseKey = cloudKey, synced = true))
+                    }
                 }
             }
             syncCycleForActiveDate()
@@ -1065,22 +1072,8 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
                     }
                 }
             }
-            syncAllUnsentToCloud()
+            // Économie stricte du quota Firebase : plus aucune réécriture de masse à chaque ouverture !
             checkAndAutoSendDueReminders()
-        }
-    }
-
-    /**
-     * Synchronise tous les rappels non encore envoyés vers Firestore pour prise en charge Cloud (Vercel FCM)
-     */
-    fun syncAllUnsentToCloud() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val list = dao.getUnsentReminders()
-                for (item in list) {
-                    FirebaseSyncManager.syncReminderToCloud(getApplication(), item)
-                }
-            } catch (_: Exception) {}
         }
     }
 
@@ -1099,6 +1092,10 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
                 )
                 dao.updateReminder(updated)
                 SyncService.scheduleExactAlarm(getApplication(), item.id, schedule.sendDate, schedule.sendTime)
+                val cloudKey = FirebaseSyncManager.syncReminderToCloud(getApplication(), updated)
+                if (!cloudKey.isNullOrBlank() && cloudKey != updated.firebaseKey) {
+                    dao.updateReminder(updated.copy(firebaseKey = cloudKey, synced = true))
+                }
             }
         }
     }
@@ -1152,6 +1149,10 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
 
             dao.updateReminder(updated.copy(synced = synced))
             SyncService.scheduleExactAlarm(getApplication(), id, sendDate, sendTime)
+            val cloudKey = FirebaseSyncManager.syncReminderToCloud(getApplication(), updated)
+            if (!cloudKey.isNullOrBlank() && cloudKey != firebaseKey) {
+                dao.updateReminder(updated.copy(firebaseKey = cloudKey, synced = true))
+            }
             triggerAutoBackup()
         }
     }
@@ -1166,6 +1167,10 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
             )
             dao.updateReminder(updated)
             SyncService.scheduleExactAlarm(getApplication(), id, newDate, newTime)
+            val cloudKey = FirebaseSyncManager.syncReminderToCloud(getApplication(), updated)
+            if (!cloudKey.isNullOrBlank() && cloudKey != updated.firebaseKey) {
+                dao.updateReminder(updated.copy(firebaseKey = cloudKey, synced = true))
+            }
         }
     }
 
@@ -1190,6 +1195,10 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
                 )
                 dao.updateReminder(updated)
                 SyncService.scheduleExactAlarm(getApplication(), item.id, newSendDate, newSendTime)
+                val cloudKey = FirebaseSyncManager.syncReminderToCloud(getApplication(), updated)
+                if (!cloudKey.isNullOrBlank() && cloudKey != updated.firebaseKey) {
+                    dao.updateReminder(updated.copy(firebaseKey = cloudKey, synced = true))
+                }
             }
         }
     }
@@ -1218,6 +1227,10 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
                     val updated = item.copy(sendDate = newDate, smsEnvoye = false)
                     dao.updateReminder(updated)
                     SyncService.scheduleExactAlarm(getApplication(), item.id, newDate, item.sendTime)
+                    val cloudKey = FirebaseSyncManager.syncReminderToCloud(getApplication(), updated)
+                    if (!cloudKey.isNullOrBlank() && cloudKey != updated.firebaseKey) {
+                        dao.updateReminder(updated.copy(firebaseKey = cloudKey, synced = true))
+                    }
                 } catch (e: Exception) {}
             }
         }
@@ -1225,7 +1238,9 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
 
     fun deleteReminder(id: Int) {
         viewModelScope.launch(Dispatchers.IO) {
+            val existing = dao.getReminderById(id)
             SyncService.cancelAlarm(getApplication(), id)
+            FirebaseSyncManager.deleteReminderFromCloud(getApplication(), existing?.firebaseKey)
             dao.deleteReminder(id)
             triggerAutoBackup()
         }
@@ -1242,6 +1257,7 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
             }
             for (r in list) {
                 SyncService.cancelAlarm(getApplication(), r.id)
+                FirebaseSyncManager.deleteReminderFromCloud(getApplication(), r.firebaseKey)
             }
             if (category.isNotBlank()) {
                 dao.deleteRemindersForClient(clientName, telephone, category)
@@ -1503,18 +1519,21 @@ class ClientReminderViewModel(application: Application) : AndroidViewModel(appli
                 }
 
                 if (dueToSend.isNotEmpty()) {
-                    Log.d("ClientReminderVM", "Envoi automatique de ${dueToSend.size} rappels échus (date effective : ${format.format(nowCal.time)})")
-                    smsSender.sendReminders(dueToSend) { id ->
-                        launch {
-                            val markTime = if (SimulationDateManager.isSimulationActive()) {
-                                SimulationDateManager.getTodayCalendar().timeInMillis
-                            } else {
-                                System.currentTimeMillis()
-                            }
-                            dao.markSmsAsSent(id, markTime)
-                            val sentItem = dueToSend.find { it.id == id }
-                            if (sentItem != null) {
-                                SyncService.scheduleNextPeriodicReminder(getApplication(), sentItem)
+                    Log.d("ClientReminderVM", "Vérification envoi de ${dueToSend.size} rappels échus")
+                    for (item in dueToSend) {
+                        val claimed = dao.claimReminderForSending(item.id)
+                        if (claimed > 0) {
+                            smsSender.sendReminders(listOf(item)) { id ->
+                                launch {
+                                    val markTime = if (SimulationDateManager.isSimulationActive()) {
+                                        SimulationDateManager.getTodayCalendar().timeInMillis
+                                    } else {
+                                        System.currentTimeMillis()
+                                    }
+                                    dao.markSmsAsSent(id, markTime)
+                                    FirebaseSyncManager.markSmsSentInCloud(getApplication(), item.firebaseKey)
+                                    SyncService.scheduleNextPeriodicReminder(getApplication(), item)
+                                }
                             }
                         }
                     }

@@ -9,15 +9,19 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import com.comptapocket.sms.MainActivity
 import com.comptapocket.sms.data.local.AppDatabase
 import com.comptapocket.sms.data.local.ClientCategory
 import com.comptapocket.sms.data.local.ClientReminderEntity
 import com.comptapocket.sms.data.local.ReminderType
+import com.comptapocket.sms.firebase.FirebaseSyncManager
 import com.comptapocket.sms.network.RetrofitClient
 import com.comptapocket.sms.simulation.SimulationDateManager
 import com.comptapocket.sms.sms.SmsSender
@@ -29,6 +33,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class SyncService : Service() {
 
@@ -43,13 +48,69 @@ class SyncService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = createNotification()
-        startForeground(1, notification)
+        try {
+            val notification = createNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Erreur démarrage Foreground Service: ${e.message}", e)
+        }
 
         rescheduleAllPendingReminders()
-        startPolling()
+        startLocalReminderLoop()
+        startNetworkSyncLoop()
 
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        Log.w(TAG, "Application fermée du multitâche. Planification de relance automatique...")
+        try {
+            val workRequest = OneTimeWorkRequestBuilder<ReminderWorker>()
+                .setInitialDelay(2, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(applicationContext).enqueue(workRequest)
+
+            val restartIntent = Intent(applicationContext, BootReceiver::class.java).apply {
+                action = Intent.ACTION_BOOT_COMPLETED
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                applicationContext,
+                999,
+                restartIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    System.currentTimeMillis() + 2000L,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.set(
+                    AlarmManager.RTC_WAKEUP,
+                    System.currentTimeMillis() + 2000L,
+                    pendingIntent
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Erreur onTaskRemoved: ${e.message}")
+        }
     }
 
     override fun onDestroy() {
@@ -62,82 +123,42 @@ class SyncService : Service() {
             try {
                 val dao = AppDatabase.getDatabase(applicationContext).clientReminderDao()
                 val unsent = dao.getUnsentReminders()
-                Log.d("SyncService", "Reprogrammation des alarmes pour ${unsent.size} rappels en attente")
                 for (item in unsent) {
                     scheduleExactAlarm(applicationContext, item.id, item.sendDate, item.sendTime)
                 }
             } catch (e: Exception) {
-                Log.e("SyncService", "Erreur reprogrammation des alarmes", e)
+                Log.e(TAG, "Erreur reprogrammation des alarmes", e)
             }
         }
     }
 
-    private fun checkAndAutoSendDueReminders() {
-        val prefs = getSharedPreferences("comptapocket_prefs", Context.MODE_PRIVATE)
-        val autoSendEnabled = prefs.getBoolean("auto_send_enabled", true)
-        if (!autoSendEnabled) return
-
+    /**
+     * Boucle locale ultra-réactive (10s) 100% découplée du réseau et de Firebase (0 quota consommé).
+     */
+    private fun startLocalReminderLoop() {
         scope.launch {
-            try {
-                val dao = AppDatabase.getDatabase(applicationContext).clientReminderDao()
-                val unsent = dao.getUnsentReminders()
-                val format = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                val formatDay = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                val nowCal = SimulationDateManager.getTodayCalendar()
-                val todayDateStr = formatDay.format(nowCal.time)
-                val now = if (SimulationDateManager.isSimulationActive()) {
-                    nowCal.timeInMillis
-                } else {
-                    System.currentTimeMillis()
-                }
-
-                val dueToSend = unsent.filter { item ->
-                    try {
-                        // Règle formelle : Si la date du jour dépasse la date d'échéance légale (1 jour ou plus),
-                        // ce n'est pas la peine d'envoyer un SMS
-                        if (todayDateStr > item.dueDate) {
-                            return@filter false
-                        }
-
-                        val parsed = format.parse("${item.sendDate} ${item.sendTime}")
-                        parsed != null && parsed.time <= now
-                    } catch (e: Exception) {
-                        false
-                    }
-                }
-
-                if (dueToSend.isNotEmpty()) {
-                    Log.d("SyncService", "Envoi automatique de ${dueToSend.size} SMS échus")
-                    val smsSender = SmsSender(applicationContext)
-                    smsSender.sendReminders(dueToSend) { id ->
-                        val markTime = if (SimulationDateManager.isSimulationActive()) {
-                            SimulationDateManager.getTodayCalendar().timeInMillis
-                        } else {
-                            System.currentTimeMillis()
-                        }
-                        dao.markSmsAsSent(id, markTime)
-                        val sentItem = dueToSend.find { it.id == id }
-                        if (sentItem != null) {
-                            scope.launch {
-                                scheduleNextPeriodicReminder(applicationContext, sentItem)
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("SyncService", "Erreur vérification envois automatiques", e)
-            }
-        }
-    }
-
-    private fun startPolling() {
-        scope.launch {
-            var counter = 0
             while (true) {
                 try {
+                    checkAndAutoSendDueReminders()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Erreur boucle locale SMS: ${e.message}")
+                }
+                delay(10_000L)
+            }
+        }
+    }
+
+    /**
+     * Boucle réseau secondaire indépendante (30s) pour une éventuelle passerelle Wi-Fi locale.
+     */
+    private fun startNetworkSyncLoop() {
+        scope.launch {
+            while (true) {
+                delay(30_000L)
+                try {
                     val api = RetrofitClient.getApi(applicationContext)
-                    val dao = AppDatabase.getDatabase(applicationContext).clientReminderDao()
                     if (api != null) {
+                        val dao = AppDatabase.getDatabase(applicationContext).clientReminderDao()
                         val response = api.getReminders()
                         if (response.isSuccessful && response.body() != null) {
                             val remindersMap = response.body()!!
@@ -146,54 +167,122 @@ class SyncService : Service() {
                                 if (existing == null) {
                                     val newEntity = remote.copy(id = 0, firebaseKey = key, synced = true)
                                     val newId = dao.insertReminder(newEntity).toInt()
-                                    scheduleExactAlarm(applicationContext, newId, remote.sendDate, remote.sendTime)
+                                    if (!remote.smsEnvoye) {
+                                        scheduleExactAlarm(applicationContext, newId, remote.sendDate, remote.sendTime)
+                                    }
                                 }
                             }
                         }
                     }
                 } catch (e: Exception) {
-                    Log.e("SyncService", "Erreur réseau sync", e)
+                    Log.e(TAG, "Erreur sync réseau local: ${e.message}")
                 }
-
-                counter++
-                if (counter % 3 == 0) {
-                    checkAndAutoSendDueReminders()
-                }
-
-                delay(10000)
             }
+        }
+    }
+
+    private suspend fun checkAndAutoSendDueReminders() {
+        val prefs = getSharedPreferences("comptapocket_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("is_licensed", false) || !prefs.getBoolean("auto_send_enabled", true)) {
+            return
+        }
+
+        try {
+            val dao = AppDatabase.getDatabase(applicationContext).clientReminderDao()
+            val unsent = dao.getUnsentReminders()
+            if (unsent.isEmpty()) return
+
+            val format = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+            val formatDay = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val nowCal = SimulationDateManager.getTodayCalendar()
+            val todayDateStr = formatDay.format(nowCal.time)
+            val now = if (SimulationDateManager.isSimulationActive()) {
+                nowCal.timeInMillis
+            } else {
+                System.currentTimeMillis()
+            }
+
+            val dueToSend = unsent.filter { item ->
+                try {
+                    if (todayDateStr > item.dueDate) {
+                        return@filter false
+                    }
+                    val parsed = format.parse("${item.sendDate} ${item.sendTime}")
+                    parsed != null && parsed.time <= now
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            if (dueToSend.isNotEmpty()) {
+                val smsSender = SmsSender(applicationContext)
+                for (item in dueToSend) {
+                    // Verrou atomique SQLite : garantit 1 seul expéditeur exclusif
+                    val claimed = dao.claimReminderForSending(item.id)
+                    if (claimed > 0) {
+                        Log.i(TAG, "SyncService: Rappel #${item.id} verrouillé pour envoi exclusif")
+                        smsSender.sendReminders(listOf(item)) { id ->
+                            val markTime = if (SimulationDateManager.isSimulationActive()) {
+                                SimulationDateManager.getTodayCalendar().timeInMillis
+                            } else {
+                                System.currentTimeMillis()
+                            }
+                            dao.markSmsAsSent(id, markTime)
+                            FirebaseSyncManager.markSmsSentInCloud(applicationContext, item.firebaseKey)
+                            scheduleNextPeriodicReminder(applicationContext, item)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Erreur vérification envois automatiques", e)
         }
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                "COMPTA_SYNC_CHANNEL",
-                "ComptaPocket Synchronisation & Envois",
+                CHANNEL_ID,
+                "ComptaPocket Service de Rappels SMS",
                 NotificationManager.IMPORTANCE_LOW
-            )
+            ).apply {
+                description = "Maintient l'envoi automatique des échéances fiscales et sociales"
+                setShowBadge(false)
+            }
             val manager = getSystemService(NotificationManager::class.java)
             manager?.createNotificationChannel(channel)
         }
     }
 
     private fun createNotification(): Notification {
-        val openIntent = Intent(this, MainActivity::class.java)
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
         val pendingIntent = PendingIntent.getActivity(
-            this, 0, openIntent,
+            this,
+            0,
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, "COMPTA_SYNC_CHANNEL")
-            .setContentTitle("ComptaPocket SMS Actif")
-            .setContentText("Gestion des rappels fiscaux et sociaux en arrière-plan")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+        val prefs = getSharedPreferences("comptapocket_prefs", Context.MODE_PRIVATE)
+        val cabinetName = (prefs.getString("cabinet_name", "") ?: "").trim().ifBlank { "Cabinet actif" }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("ComptaPocket SMS")
+            .setContentText("$cabinetName · Rappels automatiques actifs ✓")
+            .setSmallIcon(android.R.drawable.ic_popup_sync)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }
 
     companion object {
+        private const val TAG = "SyncService"
+        private const val NOTIFICATION_ID = 1001
+        private const val CHANNEL_ID = "COMPTA_SYNC_CHANNEL"
+
         fun scheduleExactAlarm(context: Context, id: Int, sendDate: String, sendTime: String) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, SmsAlarmReceiver::class.java).apply {
@@ -201,7 +290,9 @@ class SyncService : Service() {
             }
             val reqCode = id * 100
             val pendingIntent = PendingIntent.getBroadcast(
-                context, reqCode, intent,
+                context,
+                reqCode,
+                intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
@@ -215,14 +306,18 @@ class SyncService : Service() {
 
                 if (targetMillis > currentMillis) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis, pendingIntent)
+                        try {
+                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis, pendingIntent)
+                        } catch (_: SecurityException) {
+                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetMillis, pendingIntent)
+                        }
                     } else {
                         alarmManager.setExact(AlarmManager.RTC_WAKEUP, targetMillis, pendingIntent)
                     }
-                    Log.d("SyncService", "Alarme programmée pour id=$id le $sendDate à $sendTime")
+                    Log.d(TAG, "Alarme exacte programmée pour id=$id le $sendDate à $sendTime")
                 }
             } catch (e: Exception) {
-                Log.e("SyncService", "Erreur programmation alarme id=$id", e)
+                Log.e(TAG, "Erreur programmation alarme id=$id", e)
             }
         }
 
@@ -233,26 +328,26 @@ class SyncService : Service() {
             }
             val reqCode = id * 100
             val pendingIntent = PendingIntent.getBroadcast(
-                context, reqCode, intent,
+                context,
+                reqCode,
+                intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             alarmManager.cancel(pendingIntent)
         }
 
-        // Programmer automatiquement le cycle de rappel périodique suivant dès qu'un SMS est envoyé
         suspend fun scheduleNextPeriodicReminder(context: Context, currentReminder: ClientReminderEntity) {
             try {
                 val database = AppDatabase.getDatabase(context)
                 val dao = database.clientReminderDao()
 
-                // Vérifier s'il y a déjà un rappel futur en attente pour ce client et ce type
                 val existing = dao.getPendingReminderForClientAndType(
                     currentReminder.clientName,
                     currentReminder.telephone,
+                    currentReminder.category,
                     currentReminder.reminderType
                 )
                 if (existing != null) {
-                    Log.d("SyncService", "Un rappel futur existe déjà pour ${currentReminder.clientName} (${currentReminder.reminderType})")
                     return
                 }
 
@@ -262,7 +357,7 @@ class SyncService : Service() {
 
                 try {
                     cal.time = format.parse(currentReminder.dueDate) ?: Calendar.getInstance().time
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     cal.time = Calendar.getInstance().time
                 }
 
@@ -271,7 +366,6 @@ class SyncService : Service() {
 
                 val nextDueDateStr: String = when (currentReminder.reminderType) {
                     ReminderType.DECLARATION_MENSUELLE -> {
-                        // Mois prochain (+1 mois)
                         cal.add(Calendar.MONTH, 1)
                         val dueDay = if (currentReminder.category == ClientCategory.ENTREPRISE) {
                             prefs.getInt("due_day_entreprise", 28)
@@ -283,7 +377,6 @@ class SyncService : Service() {
                         format.format(cal.time)
                     }
                     ReminderType.CNSS -> {
-                        // Trimestre suivant (+3 mois)
                         cal.add(Calendar.MONTH, 3)
                         val cnssDay = prefs.getInt("cnss_due_day", 15)
                         val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -345,9 +438,13 @@ class SyncService : Service() {
 
                 val newId = dao.insertReminder(nextEntity).toInt()
                 scheduleExactAlarm(context, newId, nextSendDateStr, defaultTime)
-                Log.d("SyncService", "Rappel périodique programmé pour ${currentReminder.clientName} ($nextDueDateStr, envoi le $nextSendDateStr à $defaultTime)")
+
+                val cloudKey = FirebaseSyncManager.syncReminderToCloud(context, nextEntity.copy(id = newId))
+                if (!cloudKey.isNullOrBlank()) {
+                    dao.updateReminder(nextEntity.copy(id = newId, firebaseKey = cloudKey, synced = true))
+                }
             } catch (e: Exception) {
-                Log.e("SyncService", "Erreur lors de la programmation du rappel périodique suivant", e)
+                Log.e(TAG, "Erreur programmation rappel périodique suivant", e)
             }
         }
 

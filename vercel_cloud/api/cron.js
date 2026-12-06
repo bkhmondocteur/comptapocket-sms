@@ -25,11 +25,7 @@ function getServiceAccount() {
         try {
             key = JSON.parse(raw);
         } catch (e) {
-            try {
-                key = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
-            } catch (e2) {
-                throw new Error("Impossible de parser FIREBASE_SERVICE_ACCOUNT: " + e.message);
-            }
+            key = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'));
         }
     } else {
         const keyPath = path.join(__dirname, 'service-account.json');
@@ -38,10 +34,7 @@ function getServiceAccount() {
         }
     }
     if (!key) throw new Error("Clé de service Firebase introuvable.");
-
-    if (key.private_key) {
-        key.private_key = formatPrivateKey(key.private_key);
-    }
+    if (key.private_key) key.private_key = formatPrivateKey(key.private_key);
     return key;
 }
 
@@ -72,13 +65,9 @@ function getAccessToken(key) {
         }, res => {
             let d = ''; res.on('data', c => d += c);
             res.on('end', () => {
-                try {
-                    const parsed = JSON.parse(d);
-                    if (parsed.access_token) resolve(parsed.access_token);
-                    else reject(new Error('Erreur auth Google: ' + d));
-                } catch (pe) {
-                    reject(new Error('Erreur parsing token auth: ' + pe.message));
-                }
+                const parsed = JSON.parse(d);
+                if (parsed.access_token) resolve(parsed.access_token);
+                else reject(new Error('Erreur auth Google: ' + d));
             });
         });
         req.on('error', reject);
@@ -91,12 +80,12 @@ function sendFcmPush(token, item, docId) {
         const payload = {
             message: {
                 token: item.targetFcmToken,
-                android: {
-                    priority: "HIGH"
-                },
+                android: { priority: "HIGH", ttl: "3600s" },
                 data: {
                     action: "SEND_SMS",
                     reminderId: String(item.localId || 0),
+                    cabinetId: String(item.cabinetId || ""),
+                    cabinetName: String(item.cabinetName || ""),
                     telephone: String(item.telephone || ""),
                     clientName: String(item.clientName || ""),
                     category: String(item.category || "PERSONNE_PHYSIQUE"),
@@ -134,29 +123,62 @@ function sendFcmPush(token, item, docId) {
     });
 }
 
-function markSentInFirestore(token, docName, now) {
+function deleteDocInFirestore(token, docName) {
     return new Promise((resolve) => {
-        const body = JSON.stringify({
-            fields: {
-                smsEnvoye: { booleanValue: true },
-                sentAt: { integerValue: String(now) }
-            }
-        });
         const req = https.request({
             hostname: 'firestore.googleapis.com',
-            path: `/v1/${docName}?updateMask.fieldPaths=smsEnvoye&updateMask.fieldPaths=sentAt`,
-            method: 'PATCH',
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json',
-                'Content-Length': Buffer.byteLength(body)
-            }
+            path: `/v1/${docName}`,
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${token}` }
         }, res => {
-            let d = ''; res.on('data', c => d += c);
+            res.on('data', () => {});
             res.on('end', () => resolve(true));
         });
         req.on('error', () => resolve(false));
-        req.write(body); req.end();
+        req.end();
+    });
+}
+
+// Requête filtrée runQuery : ne lit QUE les rappels réellement arrivés à échéance (1 seule lecture si 0 rappel dû !)
+function queryDueReminders(token, nowMs) {
+    return new Promise((resolve, reject) => {
+        const queryBody = JSON.stringify({
+            structuredQuery: {
+                from: [{ collectionId: 'comptapocket_reminders' }],
+                where: {
+                    fieldFilter: {
+                        field: { fieldPath: 'reminderTimestamp' },
+                        op: 'LESS_THAN_OR_EQUAL',
+                        value: { integerValue: String(nowMs + 60000) }
+                    }
+                },
+                limit: 200
+            }
+        });
+
+        const req = https.request({
+            hostname: 'firestore.googleapis.com',
+            path: '/v1/projects/docpocket-rdv/databases/(default)/documents:runQuery',
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json',
+                'Content-Length': Buffer.byteLength(queryBody)
+            }
+        }, r => {
+            let d = ''; r.on('data', c => d += c);
+            r.on('end', () => {
+                try {
+                    const rows = JSON.parse(d);
+                    const docs = Array.isArray(rows) ? rows.map(x => x.document).filter(Boolean) : [];
+                    resolve(docs);
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        });
+        req.on('error', reject);
+        req.write(queryBody); req.end();
     });
 }
 
@@ -165,67 +187,58 @@ module.exports = async function handler(req, res) {
         const key = getServiceAccount();
         const token = await getAccessToken(key);
         const now = Date.now();
+        const todayStr = new Date(now + 3600000).toISOString().slice(0, 10);
 
-        // Récupération des rappels d'échéances ComptaPocket
-        const getDocs = () => new Promise((resolve, reject) => {
-            https.get({
-                hostname: 'firestore.googleapis.com',
-                path: '/v1/projects/docpocket-rdv/databases/(default)/documents/comptapocket_reminders',
-                headers: { 'Authorization': `Bearer ${token}` }
-            }, r => {
-                let d = ''; r.on('data', c => d += c);
-                r.on('end', () => {
-                    try {
-                        resolve(JSON.parse(d));
-                    } catch (e) {
-                        reject(e);
-                    }
-                });
-            }).on('error', reject);
-        });
-
-        const firestoreData = await getDocs();
-        const docs = firestoreData.documents || [];
+        const docs = await queryDueReminders(token, now);
         const triggered = [];
 
         for (const doc of docs) {
             const fields = doc.fields || {};
             const smsEnvoye = fields.smsEnvoye?.booleanValue === true;
-            const reminderTimestamp = Number(fields.reminderTimestamp?.integerValue || 0);
+            const dueDate = fields.dueDate?.stringValue || '';
+            const docName = doc.name;
+            const docId = docName.split('/').pop();
 
-            // Rappel dû (dans la fenêtre actuelle ou passée)
-            if (!smsEnvoye && reminderTimestamp > 0 && reminderTimestamp <= (now + 60000)) {
-                const item = {
-                    localId: fields.localId?.integerValue,
-                    telephone: fields.telephone?.stringValue,
-                    clientName: fields.clientName?.stringValue,
-                    category: fields.category?.stringValue || 'PERSONNE_PHYSIQUE',
-                    reminderType: fields.reminderType?.stringValue || 'DECLARATION_MENSUELLE',
-                    texteSms: fields.texteSms?.stringValue,
-                    dueDate: fields.dueDate?.stringValue,
-                    sendDate: fields.sendDate?.stringValue,
-                    sendTime: fields.sendTime?.stringValue || '09:00',
-                    language: fields.language?.stringValue || 'fr',
-                    targetFcmToken: fields.targetFcmToken?.stringValue
-                };
+            // Nettoyage immédiat des documents déjà envoyés ou expirés (échéance passée)
+            if (smsEnvoye || (dueDate && todayStr > dueDate)) {
+                await deleteDocInFirestore(token, docName);
+                continue;
+            }
 
-                const docName = doc.name;
-                const docId = docName.split('/').pop();
+            const item = {
+                localId: fields.localId?.integerValue,
+                cabinetId: fields.cabinetId?.stringValue || '',
+                cabinetName: fields.cabinetName?.stringValue || '',
+                telephone: fields.telephone?.stringValue,
+                clientName: fields.clientName?.stringValue,
+                category: fields.category?.stringValue || 'PERSONNE_PHYSIQUE',
+                reminderType: fields.reminderType?.stringValue || 'DECLARATION_MENSUELLE',
+                texteSms: fields.texteSms?.stringValue,
+                dueDate: dueDate,
+                sendDate: fields.sendDate?.stringValue,
+                sendTime: fields.sendTime?.stringValue || '09:00',
+                language: fields.language?.stringValue || 'fr',
+                targetFcmToken: fields.targetFcmToken?.stringValue
+            };
 
-                try {
-                    const fcmResult = await sendFcmPush(token, item, docId);
-                    await markSentInFirestore(token, docName, now);
-                    triggered.push({ client: item.clientName, phone: item.telephone, type: item.reminderType, fcmId: fcmResult.name });
-                } catch (sendErr) {
-                    triggered.push({ client: item.clientName, error: sendErr.message });
-                }
+            if (!item.targetFcmToken || !item.telephone) {
+                await deleteDocInFirestore(token, docName);
+                continue;
+            }
+
+            try {
+                const fcmResult = await sendFcmPush(token, item, docId);
+                await deleteDocInFirestore(token, docName);
+                triggered.push({ client: item.clientName, cabinet: item.cabinetId, type: item.reminderType, fcmId: fcmResult.name });
+            } catch (sendErr) {
+                triggered.push({ client: item.clientName, error: sendErr.message });
             }
         }
 
         return res.status(200).json({
             success: true,
             timestamp: new Date().toISOString(),
-            checkedDocs: docs.length,
+            dueDocsRead: docs.length,
             triggeredCount: triggered.length,
             details: triggered
         });

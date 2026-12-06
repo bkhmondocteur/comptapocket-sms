@@ -29,7 +29,7 @@ import java.security.MessageDigest
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LicenseScreen(onLicenseValid: (String) -> Unit) {
+fun LicenseScreen(onLicenseValid: (String, String) -> Unit) {
     var cabinetName by remember { mutableStateOf("") }
     var licenseKey by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf("") }
@@ -149,7 +149,7 @@ fun LicenseScreen(onLicenseValid: (String) -> Unit) {
                         onClick = {
                             if (validateLicense(cabinetName, licenseKey)) {
                                 errorMessage = ""
-                                onLicenseValid(cabinetName.trim().uppercase())
+                                onLicenseValid(cabinetName.trim().uppercase(), licenseKey.trim().uppercase())
                             } else {
                                 errorMessage = "Clé de licence invalide pour ce cabinet."
                             }

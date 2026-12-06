@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import com.comptapocket.sms.data.local.ClientEntity
 import com.comptapocket.sms.firebase.FirebaseSyncManager
 import com.comptapocket.sms.presentation.ClientDatabaseScreen
@@ -38,8 +41,10 @@ import com.comptapocket.sms.presentation.HomeScreen
 import com.comptapocket.sms.presentation.LicenseScreen
 import com.comptapocket.sms.presentation.SettingsScreen
 import com.comptapocket.sms.presentation.SingleLineText
+import com.comptapocket.sms.worker.ReminderWorker
 import com.comptapocket.sms.worker.SyncService
 import com.google.firebase.messaging.FirebaseMessaging
+import java.util.concurrent.TimeUnit
 
 enum class MainNavigationTab {
     REMINDERS,
@@ -103,14 +108,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Démarrage du service d'arrière-plan pour synchronisation et alarmes
-        val serviceIntent = Intent(this, SyncService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent)
-        } else {
-            startService(serviceIntent)
-        }
-
+        // Démarrage du service d'arrière-plan et du WorkManager de secours (15 min)
+        startForegroundReminderService()
+        scheduleBackupReminderWorker()
         checkAndRequestPermissions()
 
         val prefs = getSharedPreferences("comptapocket_prefs", Context.MODE_PRIVATE)
@@ -142,6 +142,25 @@ class MainActivity : ComponentActivity() {
             var currentTab by remember { mutableStateOf(MainNavigationTab.REMINDERS) }
             var showSettings by remember { mutableStateOf(false) }
             var clientForReminder by remember { mutableStateOf<ClientEntity?>(null) }
+
+            // Surveillance temps réel de la validité de la licence par cabinet (1 seule lecture session)
+            DisposableEffect(isLicensed) {
+                val registration = if (isLicensed) {
+                    FirebaseSyncManager.listenToLicenseStatus(applicationContext) {
+                        runOnUiThread {
+                            isLicensed = false
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Votre licence a été révoquée par l'administrateur.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                } else null
+                onDispose {
+                    registration?.remove()
+                }
+            }
 
             ComptaPocketTheme {
                 Surface(
@@ -231,13 +250,27 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         LicenseScreen(
-                            onLicenseValid = { name ->
+                            onLicenseValid = { name, key ->
+                                val cabId = FirebaseSyncManager.cleanCabinetId(name)
                                 prefs.edit()
                                     .putBoolean("is_licensed", true)
                                     .putString("cabinet_name", name)
+                                    .putString("cabinet_id", cabId)
+                                    .putString("license_key", key)
+                                    .putLong("license_activated_at", System.currentTimeMillis())
                                     .apply()
                                 cabinetName = name
                                 isLicensed = true
+
+                                val token = prefs.getString("fcm_token", "") ?: ""
+                                FirebaseSyncManager.saveDeviceToken(
+                                    applicationContext,
+                                    token,
+                                    isLicensed = true,
+                                    licenseKey = key,
+                                    isNewActivation = true
+                                )
+                                startForegroundReminderService()
                                 Toast.makeText(this@MainActivity, "Bienvenue au cabinet $name", Toast.LENGTH_LONG).show()
                             }
                         )
@@ -247,10 +280,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun startForegroundReminderService() {
+        try {
+            val serviceIntent = Intent(this, SyncService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Erreur démarrage SyncService: ${e.message}")
+        }
+    }
+
+    private fun scheduleBackupReminderWorker() {
+        try {
+            val reminderWorkRequest = PeriodicWorkRequestBuilder<ReminderWorker>(15, TimeUnit.MINUTES).build()
+            WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                "ComptaPeriodicReminderWork",
+                ExistingPeriodicWorkPolicy.KEEP,
+                reminderWorkRequest
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Erreur WorkManager: ${e.message}")
+        }
+    }
+
     private fun checkAndRequestPermissions() {
         val permissions = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             permissions.add(Manifest.permission.SEND_SMS)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(Manifest.permission.READ_PHONE_STATE)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
